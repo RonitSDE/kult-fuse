@@ -73,6 +73,8 @@ services:
         sync: false
       - key: VELOCITY_PRIVATE_KEY_JSON
         sync: false
+      - key: PYTH_LAZER_TOKEN
+        sync: false
       - key: FUSE_OWNER_PRIVATE_KEY_JSON
         sync: false
       - key: FUSE_EXECUTION_PRIVATE_KEY_JSON

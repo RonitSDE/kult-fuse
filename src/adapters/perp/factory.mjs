@@ -12,7 +12,10 @@ export function velocityOptions(env = process.env) {
     symbol: env.PERP_SYMBOL || 'SOL-PERP',
     minOrderUsd: Number(env.VELOCITY_MIN_ORDER_USD || 1),
     maxSlippageBps: Number(env.VELOCITY_MAX_SLIPPAGE_BPS || env.PERP_MAX_SLIPPAGE_BPS || 50),
-    fillTimeoutMs: Number(env.VELOCITY_FILL_TIMEOUT_MS || 20000)
+    fillTimeoutMs: Number(env.VELOCITY_FILL_TIMEOUT_MS || 20000),
+    // Refreshes Velocity's Pyth Lazer oracle in each order tx (needed while the devnet feed is stale).
+    pythLazerToken: env.PYTH_LAZER_TOKEN || '',
+    pythLazerUrl: env.PYTH_LAZER_URL || undefined
   };
 }
 

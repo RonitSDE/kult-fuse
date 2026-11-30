@@ -30,6 +30,7 @@ if (venue === 'velocity') {
   add('Velocity private key', Boolean(env.VELOCITY_PRIVATE_KEY_JSON), 'required to execute orders');
   add('Velocity RPC', Boolean(env.VELOCITY_RPC_URL || env.SOLANA_RPC_URL), venueEnv);
   add('Venue and Fuse cluster', (env.SOLANA_CLUSTER || 'devnet') === venueEnv, 'use one cluster for live mandate proof');
+  add('Pyth Lazer token (refreshes stale Velocity oracle)', Boolean(env.PYTH_LAZER_TOKEN), env.PYTH_LAZER_TOKEN ? 'set' : 'unset: orders fail while the venue oracle is stale');
   add('Velocity slippage limit', slip > 0 && slip <= 1000, `${slip} bps (1–1000)`);
 } else if (venue !== 'driver') add('Supported venue', false, `${venue}: use velocity or driver`);
 

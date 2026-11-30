@@ -14,6 +14,7 @@
 import { createRequire } from 'node:module';
 import { velocityVenueEvidence } from './velocity-evidence.mjs';
 import { assertCollateralizedIncrease } from '../../core/venue-risk.mjs';
+import { fetchLazerUpdate } from './pyth-lazer.mjs';
 
 const require = createRequire(import.meta.url);
 export const VELOCITY_PROGRAM = 'vELoC1audYbSYVRXn1vPaV8Axoa9oU6BYmNGZZBDZ1P';
@@ -72,6 +73,7 @@ export class VelocityPerpAdapter {
     });
     if ((await client.subscribe()) === false) throw new Error('failed to subscribe to Velocity accounts');
     Object.assign(this, { sdk, web3, kp, connection, config, client });
+    this.lazerFeedId = perpCfg.oracleSource && 'pythLazer' in perpCfg.oracleSource ? perpCfg.pythLazerId : null;
     this.programId = new web3.PublicKey(config.VELOCITY_PROGRAM_ID);
     if (this.programId.toBase58() !== VELOCITY_PROGRAM) throw new Error(`unexpected Velocity program ${this.programId.toBase58()}`);
     this.userPk = await sdk.getUserAccountPublicKey(this.programId, kp.publicKey, this.opts.subAccountId);
@@ -188,10 +190,29 @@ export class VelocityPerpAdapter {
     });
   }
 
-  async _boundedOrder(direction, baseAmount, reduceOnly, referencePrice) {
+  /** A fresh Pyth-signed price for this market, or null when no PYTH_LAZER_TOKEN is configured. */
+  async _freshOracle() {
+    if (!this.opts.pythLazerToken || !this.lazerFeedId) return null;
+    return fetchLazerUpdate({ feedId: this.lazerFeedId, token: this.opts.pythLazerToken, baseUrl: this.opts.pythLazerUrl });
+  }
+
+  async _boundedOrder(direction, baseAmount, reduceOnly, referencePrice, lazer = null) {
     const params = this._orderParams(direction, baseAmount, reduceOnly, referencePrice);
     // switchActiveUser() already scoped this client to the dedicated Fuse subaccount.
-    return this.client.placeAndTakePerpOrder(params);
+    if (!lazer) return this.client.placeAndTakePerpOrder(params);
+    // One transaction: [compute limit, ed25519 verify, post oracle update, place-and-take].
+    // The verify instruction reads the signed message out of the update instruction at index 2.
+    const { ComputeBudgetProgram, TransactionMessage, VersionedTransaction } = this.web3;
+    const [verifyIx, updateIx] = await this.client.getPostPythLazerOracleUpdateIxs([this.lazerFeedId], lazer.messageHex, undefined, 2);
+    const placeIx = await this.client.getPlaceAndTakePerpOrderIx(params);
+    const ixs = [ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }), verifyIx, updateIx, ...(Array.isArray(placeIx) ? placeIx : [placeIx])];
+    const { blockhash, lastValidBlockHeight } = await this.connection.getLatestBlockhash('confirmed');
+    const tx = new VersionedTransaction(new TransactionMessage({ payerKey: this.kp.publicKey, recentBlockhash: blockhash, instructions: ixs }).compileToV0Message());
+    tx.sign([this.kp]);
+    const sig = await this.connection.sendRawTransaction(tx.serialize(), { skipPreflight: false, preflightCommitment: 'confirmed' });
+    const res = await this.connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, 'confirmed');
+    if (res.value?.err) throw new Error(`venue order ${sig} failed: ${JSON.stringify(res.value.err)}`);
+    return sig;
   }
 
   async executeTarget(targetUsd, { reduceOnly = false } = {}) {
@@ -199,7 +220,10 @@ export class VelocityPerpAdapter {
     if (!this.hasUser) throw new Error('Velocity account not initialized; run `npm run venue:setup` to deposit collateral');
     const target = Number(targetUsd);
     if (!Number.isFinite(target) || target < 0) throw new Error('Velocity Fuse adapter supports non-negative SOL targets only');
+    const lazer = await this._freshOracle();
     const before = await this.getPosition();
+    // With a fresh signed price, size and bound the order against it, not the venue's stale oracle.
+    if (lazer) { before.markPrice = lazer.price; before.exposureUsd = before.baseAmount * lazer.price; }
     const desired = reduceOnly ? Math.min(target, before.exposureUsd) : target;
     const delta = desired - before.exposureUsd;
     const noop = { ok: true, txSignature: null, venueRef: before.positionRef, before, after: before, deltaUsd: 0 };
@@ -208,11 +232,11 @@ export class VelocityPerpAdapter {
     let txSignature;
     if (desired === 0) {
       if (before.baseAmount === 0) return noop;
-      txSignature = await this._boundedOrder('short', before.baseAmount, true, before.markPrice);
+      txSignature = await this._boundedOrder('short', before.baseAmount, true, before.markPrice, lazer);
     } else {
       const baseDelta = this._roundBase(Math.abs(delta) / before.markPrice);
       if (baseDelta < this.minBase) return noop;
-      txSignature = await this._boundedOrder(delta > 0 ? 'long' : 'short', baseDelta, delta < 0, before.markPrice);
+      txSignature = await this._boundedOrder(delta > 0 ? 'long' : 'short', baseDelta, delta < 0, before.markPrice, lazer);
     }
 
     const after = await this._settle(before);
