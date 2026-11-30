@@ -45,8 +45,35 @@ async function readSmallJson(req, maxBytes = 4096) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
+async function debugMarkets(url) {
+  const { DFLOW_DEV_URL, DFLOW_PROD_URL } = await import('../adapters/event/dflow-event.mjs');
+  const key = process.env.DFLOW_API_KEY || '';
+  const base = (process.env.DFLOW_BASE_URL || (key ? DFLOW_PROD_URL : DFLOW_DEV_URL)).replace(/\/$/, '');
+  const series = url.searchParams.get('series') || 'KXSOLD,KXSOL,KXSOLMAXY,KXSOLMINY';
+  const search = (url.searchParams.get('search') || '').toLowerCase();
+  const q = `${base}/api/v1/events?withNestedMarkets=true&status=active&limit=100&seriesTickers=${encodeURIComponent(series)}`;
+  const info = { host: base, apiKeySet: Boolean(key), series, search: search || null };
+  let r;
+  try { r = await fetch(q, { headers: { accept: 'application/json', ...(key ? { 'x-api-key': key } : {}) }, signal: AbortSignal.timeout(15000) }); }
+  catch (e) { return { ...info, ok: false, error: e.message }; }
+  if (!r.ok) return { ...info, ok: false, status: r.status, body: (await r.text()).slice(0, 300) };
+  const { events = [] } = await r.json();
+  const markets = [];
+  for (const ev of events) for (const m of ev.markets || []) {
+    const text = `${ev.title} ${m.title} ${m.yesSubTitle || ''}`.toLowerCase();
+    if (search && !text.includes(search)) continue;
+    const acct = Object.values(m.accounts || {})[0] || {};
+    markets.push({ ticker: m.ticker, event: ev.title, title: m.yesSubTitle || m.title, closes: m.closeTime ? new Date(m.closeTime * 1000).toISOString() : null, yesBid: m.yesBid ?? null, yesAsk: m.yesAsk ?? null, volume: m.volume ?? null, yesMint: acct.yesMint || null });
+  }
+  markets.sort((a, b) => String(a.closes).localeCompare(String(b.closes)));
+  return { ...info, ok: true, count: markets.length, markets };
+}
+
 async function api(req, res, url) {
   try {
+    // TEMPORARY debug endpoint: lists DFlow markets using the server's key so
+    // DFLOW_MARKET_MINT can be picked. Read-only, never returns the key. Remove after setup.
+    if (req.method === 'GET' && url.pathname === '/api/debug/markets') return json(res, 200, await debugMarkets(url));
     if (req.method === 'POST' && !PUBLIC_POSTS.has(url.pathname) && !authorized(req)) return json(res, 401, { error: 'operator token required' });
     if (!runtime.live && !['/api/state', '/api/proof', '/api/auth', '/api/agent/check'].includes(url.pathname)) {
       return json(res, 503, { error: 'Fuse is in setup mode: nothing can execute until the live runtime starts', setup: runtime.setupError });
