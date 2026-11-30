@@ -61,7 +61,9 @@ services:
         sync: false
       - key: PUBLIC_URL
         sync: false
-      - key: DFLOW_MARKET_MINT
+      - key: EVENT_SOURCE
+        value: kalshi
+      - key: KALSHI_MARKET_TICKER
         sync: false
       - key: VELOCITY_RPC_URL
         sync: false

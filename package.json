@@ -14,6 +14,7 @@
     "agent:demo": "node scripts/agent-policy-demo.mjs",
     "preflight": "node --env-file-if-exists=.env scripts/preflight.mjs",
     "markets": "node --env-file-if-exists=.env scripts/markets.mjs",
+    "markets:kalshi": "node --env-file-if-exists=.env scripts/markets-kalshi.mjs",
     "smoke:dflow": "node --env-file-if-exists=.env scripts/smoke-dflow.mjs",
     "smoke:polymarket": "node --env-file-if-exists=.env scripts/smoke-polymarket.mjs",
     "venue:setup": "node --env-file-if-exists=.env scripts/venue-setup.mjs",

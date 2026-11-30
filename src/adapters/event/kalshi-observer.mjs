@@ -6,7 +6,7 @@
 export const KALSHI_PUBLIC_PROD = 'https://external-api.kalshi.com/trade-api/v2';
 export const KALSHI_PUBLIC_DEMO = 'https://external-api.demo.kalshi.co/trade-api/v2';
 export function validKalshiTicker(ticker) {
-  return typeof ticker === 'string' && /^[A-Z0-9][A-Z0-9_-]{1,119}$/.test(ticker);
+  return typeof ticker === 'string' && /^[A-Z0-9][A-Z0-9._-]{1,119}$/.test(ticker);
 }
 const num = (v) => { if (v === undefined || v === null || v === '') return null; const n = Number(v); return Number.isFinite(n) ? n : null; };
 function dollars(v) {

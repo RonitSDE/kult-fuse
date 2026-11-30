@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import { FileStore } from '../adapters/store/file-store.mjs';
 import { DFlowEventSource } from '../adapters/event/dflow-event.mjs';
 import { PolymarketEventSource } from '../adapters/event/polymarket-event.mjs';
+import { KalshiEventSource } from '../adapters/event/kalshi-event.mjs';
 import { makePerpAdapter } from '../adapters/perp/factory.mjs';
 import { policyHash, validatePolicy } from '../core/policy.mjs';
 import { initialFuse } from '../core/state.mjs';
@@ -140,12 +141,18 @@ export class Runtime {
   }
 
   makeEventSource() {
-    const kind = (this.env.EVENT_SOURCE || 'dflow').toLowerCase();
+    const kind = (this.env.EVENT_SOURCE || 'kalshi').toLowerCase();
     if (kind === 'polymarket') {
       if (!this.env.POLYMARKET_MARKET) throw new Error('POLYMARKET_MARKET must be selected explicitly for the live mandate');
       const src = new PolymarketEventSource({ market: this.env.POLYMARKET_MARKET, outcome: this.env.POLYMARKET_OUTCOME || 'Yes', gammaUrl: this.env.POLYMARKET_GAMMA_URL, clobUrl: this.env.POLYMARKET_CLOB_URL });
       const init = src.init.bind(src);
       src.init = async () => { const i = await init(); return { kind, id: i.slug, question: i.question, outcome: i.outcome, url: i.url, endDateMs: i.endDateMs }; };
+      return src;
+    }
+    if (kind === 'kalshi') {
+      const src = new KalshiEventSource({ ticker: this.env.KALSHI_MARKET_TICKER, environment: this.env.KALSHI_ENV, maxIdleSec: this.env.KALSHI_MAX_BOOK_IDLE_SEC });
+      const init = src.init.bind(src);
+      src.init = async () => { const i = await init(); return { kind, id: i.ticker, ticker: i.ticker, question: i.question, outcome: 'YES', url: i.url, endDateMs: i.endDateMs, rules: i.rules }; };
       return src;
     }
     if (kind === 'dflow') {
@@ -305,8 +312,12 @@ export class Runtime {
   // Independent public observation for judge transparency. It NEVER feeds the risk engine.
   async marketContext() {
     const market = this.market || null;
+    // With EVENT_SOURCE=kalshi the signal already is Kalshi, so there is nothing to cross-check.
     const context = await this.kalshiObserver.read(market?.kind === 'dflow' ? market.ticker : null, this.quoteView());
-    return { signalAuthority: 'DFLOW_ONLY', venue: 'VELOCITY_SOL_PERP',
+    const authority = market?.kind === 'kalshi' ? 'KALSHI_DIRECT' : market?.kind === 'polymarket' ? 'POLYMARKET' : 'DFLOW_ONLY';
+    return { signalAuthority: authority, venue: 'VELOCITY_SOL_PERP',
+      signal: { kind: market?.kind || null, market: market?.ticker || market?.id || null, quote: this.quoteView()?.probability ?? null,
+        quoteAgeSec: this.quoteView()?.ageSec ?? null, usable: Boolean(this.quoteView()?.quality) },
       dflow: { market:market?.ticker || null, quote:this.quoteView()?.probability ?? null,
         quoteAgeSec:this.quoteView()?.ageSec ?? null, usable:Boolean(this.quoteView()?.quality) },
       kalshi:context, disclaimer:'Reference only. No Kalshi account access, order entry or extra trading authorization.' };
