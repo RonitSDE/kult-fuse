@@ -30,8 +30,8 @@
   "confirmationCount": 2,
   "minRebalanceUsd": 2,
   "maxOracleAgeSec": 20,
-  "maxSpreadBps": 300,
-  "minTopDepthUsd": 50,
+  "maxSpreadBps": 1500,
+  "minTopDepthUsd": 5,
   "expiryTs": 1893456000,
   "venue": "VELOCITY",
   "marketId": "SOL-PERP"

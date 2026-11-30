@@ -7,8 +7,13 @@ add('Build SHA set', env.BUILD_SHA && env.BUILD_SHA !== 'DEV_UNSET', env.BUILD_S
 add('Operator token', env.FUSE_ADMIN_TOKEN && !env.FUSE_ADMIN_TOKEN.startsWith('CHANGE_ME') && env.FUSE_ADMIN_TOKEN.length >= 24, 'FUSE_ADMIN_TOKEN, 24+ chars');
 add('Solana RPC', env.SOLANA_RPC_URL && !env.SOLANA_RPC_URL.includes('YOUR_API_KEY'), env.SOLANA_CLUSTER || 'devnet');
 
-const source = (env.EVENT_SOURCE || 'dflow').toLowerCase();
-if (source === 'dflow') {
+const source = (env.EVENT_SOURCE || 'jupiter').toLowerCase();
+if (source === 'jupiter') {
+  add('Jupiter market selected', env.JUPITER_MARKET_ID, env.JUPITER_MARKET_ID || 'run npm run markets:jupiter');
+  add('Jupiter API key (server-side)', env.JUPITER_API_KEY, env.JUPITER_API_KEY ? 'set' : 'keyless: 0.5 req/s, too slow for the worker');
+} else if (source === 'kalshi') {
+  add('Kalshi market selected', env.KALSHI_MARKET_TICKER, env.KALSHI_MARKET_TICKER || 'run npm run markets:kalshi');
+} else if (source === 'dflow') {
   add('DFlow market mint (YES side)', env.DFLOW_MARKET_MINT, env.DFLOW_MARKET_MINT || 'run npm run markets');
   add('DFlow host', true, env.DFLOW_API_KEY ? 'production (API key set)' : 'dev host, no key');
 } else if (source === 'polymarket') {
