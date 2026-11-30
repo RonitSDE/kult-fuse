@@ -7,11 +7,12 @@ const keyOk = (json) => { try { const a = JSON.parse(json || ''); return Array.i
 export function setupChecklist(env = process.env) {
   const items = [];
   const add = (group, id, label, ok, hint) => items.push({ group, id, label, ok: Boolean(ok), hint: ok ? null : hint });
-  const source = (env.EVENT_SOURCE || 'kalshi').toLowerCase();
-  if (source === 'kalshi') add('Signal', 'market', 'Kalshi market selected', env.KALSHI_MARKET_TICKER, 'Run `npm run markets:kalshi` (or open /api/debug/markets) and set KALSHI_MARKET_TICKER.');
+  const source = (env.EVENT_SOURCE || 'jupiter').toLowerCase();
+  if (source === 'jupiter') add('Signal', 'market', 'Jupiter prediction market selected', env.JUPITER_MARKET_ID, 'Run `npm run markets:jupiter` (or open /api/debug/markets) and set JUPITER_MARKET_ID.');
+  else if (source === 'kalshi') add('Signal', 'market', 'Kalshi market selected', env.KALSHI_MARKET_TICKER, 'Run `npm run markets:kalshi` (or open /api/debug/markets) and set KALSHI_MARKET_TICKER.');
   else if (source === 'dflow') add('Signal', 'market', 'Kalshi market selected on DFlow', env.DFLOW_MARKET_MINT, 'Run `npm run markets` and set DFLOW_MARKET_MINT to a YES mint.');
   else if (source === 'polymarket') add('Signal', 'market', 'Polymarket market selected', env.POLYMARKET_MARKET, 'Set POLYMARKET_MARKET to a market slug.');
-  else add('Signal', 'market', 'Supported event source', false, `EVENT_SOURCE=${source} is not supported; use kalshi.`);
+  else add('Signal', 'market', 'Supported event source', false, `EVENT_SOURCE=${source} is not supported; use jupiter.`);
 
   const venue = (env.PERP_ADAPTER || 'velocity').toLowerCase();
   const venueEnv = env.VELOCITY_ENV || env.SOLANA_CLUSTER || 'devnet';

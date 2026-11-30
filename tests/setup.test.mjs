@@ -14,7 +14,7 @@ test('setup checklist names every missing piece and passes a complete config', (
   assert.deepEqual(empty.filter((i) => !i.ok).map((i) => i.id).sort(), ['idl', 'keys', 'market', 'program', 'token', 'venueKey'].sort());
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'idl-'));
   const idl = path.join(dir, 'kult_fuse.json'); fs.writeFileSync(idl, '{}');
-  const full = setupChecklist({ KALSHI_MARKET_TICKER: 'KXSOL-26DEC31-T150', VELOCITY_PRIVATE_KEY_JSON: key, FUSE_PROGRAM_ID: 'p', FUSE_IDL_PATH: idl, FUSE_OWNER_PRIVATE_KEY_JSON: key, FUSE_ORACLE_PRIVATE_KEY_JSON: key, FUSE_EXECUTION_PRIVATE_KEY_JSON: key, FUSE_ADMIN_TOKEN: 'x'.repeat(32) });
+  const full = setupChecklist({ JUPITER_MARKET_ID: 'POLY-7397584', VELOCITY_PRIVATE_KEY_JSON: key, FUSE_PROGRAM_ID: 'p', FUSE_IDL_PATH: idl, FUSE_OWNER_PRIVATE_KEY_JSON: key, FUSE_ORACLE_PRIVATE_KEY_JSON: key, FUSE_EXECUTION_PRIVATE_KEY_JSON: key, FUSE_ADMIN_TOKEN: 'x'.repeat(32) });
   assert.ok(full.every((i) => i.ok), JSON.stringify(full.filter((i) => !i.ok)));
 });
 
@@ -27,7 +27,7 @@ test('runtime with no config starts in setup mode and still serves the committed
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fuse-'));
   const rt = await new Runtime({ DATA_DIR: dir, POLICY_FILE: './policy.example.json' }).start();
   assert.equal(rt.live, false);
-  assert.match(rt.setupError, /KALSHI_MARKET_TICKER/);
+  assert.match(rt.setupError, /JUPITER_MARKET_ID/);
   const s = await rt.getState();
   assert.equal(s.mode, 'setup');
   assert.equal(s.integrity.onchain, false);

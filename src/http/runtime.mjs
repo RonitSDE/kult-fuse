@@ -4,6 +4,7 @@ import { FileStore } from '../adapters/store/file-store.mjs';
 import { DFlowEventSource } from '../adapters/event/dflow-event.mjs';
 import { PolymarketEventSource } from '../adapters/event/polymarket-event.mjs';
 import { KalshiEventSource } from '../adapters/event/kalshi-event.mjs';
+import { JupiterEventSource } from '../adapters/event/jupiter-event.mjs';
 import { makePerpAdapter } from '../adapters/perp/factory.mjs';
 import { policyHash, validatePolicy } from '../core/policy.mjs';
 import { initialFuse } from '../core/state.mjs';
@@ -141,12 +142,18 @@ export class Runtime {
   }
 
   makeEventSource() {
-    const kind = (this.env.EVENT_SOURCE || 'kalshi').toLowerCase();
+    const kind = (this.env.EVENT_SOURCE || 'jupiter').toLowerCase();
     if (kind === 'polymarket') {
       if (!this.env.POLYMARKET_MARKET) throw new Error('POLYMARKET_MARKET must be selected explicitly for the live mandate');
       const src = new PolymarketEventSource({ market: this.env.POLYMARKET_MARKET, outcome: this.env.POLYMARKET_OUTCOME || 'Yes', gammaUrl: this.env.POLYMARKET_GAMMA_URL, clobUrl: this.env.POLYMARKET_CLOB_URL });
       const init = src.init.bind(src);
       src.init = async () => { const i = await init(); return { kind, id: i.slug, question: i.question, outcome: i.outcome, url: i.url, endDateMs: i.endDateMs }; };
+      return src;
+    }
+    if (kind === 'jupiter') {
+      const src = new JupiterEventSource({ marketId: this.env.JUPITER_MARKET_ID, eventId: this.env.JUPITER_EVENT_ID, apiKey: this.env.JUPITER_API_KEY, maxIdleSec: this.env.JUPITER_MAX_BOOK_IDLE_SEC });
+      const init = src.init.bind(src);
+      src.init = async () => { const i = await init(); return { kind, id: i.marketId, ticker: i.marketId, question: i.question, outcome: 'YES', url: i.url, endDateMs: i.endDateMs, rules: i.rules }; };
       return src;
     }
     if (kind === 'kalshi') {
@@ -314,7 +321,7 @@ export class Runtime {
     const market = this.market || null;
     // With EVENT_SOURCE=kalshi the signal already is Kalshi, so there is nothing to cross-check.
     const context = await this.kalshiObserver.read(market?.kind === 'dflow' ? market.ticker : null, this.quoteView());
-    const authority = market?.kind === 'kalshi' ? 'KALSHI_DIRECT' : market?.kind === 'polymarket' ? 'POLYMARKET' : 'DFLOW_ONLY';
+    const authority = market?.kind === 'jupiter' ? 'JUPITER_SOLANA' : market?.kind === 'kalshi' ? 'KALSHI_DIRECT' : market?.kind === 'polymarket' ? 'POLYMARKET' : 'DFLOW_ONLY';
     return { signalAuthority: authority, venue: 'VELOCITY_SOL_PERP',
       signal: { kind: market?.kind || null, market: market?.ticker || market?.id || null, quote: this.quoteView()?.probability ?? null,
         quoteAgeSec: this.quoteView()?.ageSec ?? null, usable: Boolean(this.quoteView()?.quality) },

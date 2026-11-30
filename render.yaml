@@ -62,8 +62,12 @@ services:
       - key: PUBLIC_URL
         sync: false
       - key: EVENT_SOURCE
-        value: kalshi
-      - key: KALSHI_MARKET_TICKER
+        value: jupiter
+      - key: JUPITER_API_KEY
+        sync: false
+      - key: JUPITER_EVENT_ID
+        sync: false
+      - key: JUPITER_MARKET_ID
         sync: false
       - key: VELOCITY_RPC_URL
         sync: false
