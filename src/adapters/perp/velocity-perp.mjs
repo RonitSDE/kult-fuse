@@ -86,7 +86,12 @@ export class VelocityPerpAdapter {
     return this;
   }
 
-  async ensureReady() { if (!this.ready) await this.init(); }
+  async ensureReady() {
+    if (!this.ready) return this.init();
+    // The venue account may be created (`npm run venue:setup`) after the server started.
+    // Re-check so a running worker picks it up instead of seeing $0 collateral forever.
+    if (!this.hasUser && this.userPk && await this.connection.getAccountInfo(this.userPk)) await this._attachUser();
+  }
   _num(bn, precision) { return this.sdk.convertToNumber(bn, precision); }
 
   async _attachUser() {
@@ -110,6 +115,7 @@ export class VelocityPerpAdapter {
   }
 
   async collateralUsd() {
+    if (!this.hasUser) await this.ensureReady();
     if (!this.hasUser) return 0;
     await this.user.fetchAccounts();
     return this._num(this.user.getTotalCollateral(), this.sdk.QUOTE_PRECISION);
