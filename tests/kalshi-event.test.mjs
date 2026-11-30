@@ -99,7 +99,7 @@ test('lists open markets for picking a ticker', async () => {
   assert.equal(out.count, 1);
   assert.equal(out.markets[0].ticker, T);
   assert.equal(out.markets[0].yesBid, 0.41);
-  assert.match(f.calls[0], /series_ticker=KXSOL&status=open/);
+  assert.match(f.calls[0], /series_ticker=KXSOL&status=open&limit=1000/);
 });
 
 test('accepts real tickers with decimal strikes', () => {

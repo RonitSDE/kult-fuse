@@ -167,9 +167,17 @@ export async function listKalshiMarkets({ series = 'KXSOLD,KXSOL,KXSOLMAXY,KXSOL
   const needle = String(search || '').toLowerCase();
   const rows = [];
   for (const s of String(series).split(',').map((x) => x.trim()).filter(Boolean)) {
-    const res = await fetchImpl(`${base}/markets?series_ticker=${encodeURIComponent(s)}&status=open&limit=200`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
-    if (!res.ok) throw new Error(`Kalshi ${res.status} listing ${s}`);
-    const { markets = [] } = await res.json();
+    // Kalshi pages at most 1000 per call; follow the cursor so later-dated markets are not cut off.
+    const markets = [];
+    let cursor = '';
+    for (let page = 0; page < 10; page++) {
+      const res = await fetchImpl(`${base}/markets?series_ticker=${encodeURIComponent(s)}&status=open&limit=1000${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(timeoutMs) });
+      if (!res.ok) throw new Error(`Kalshi ${res.status} listing ${s}`);
+      const body = await res.json();
+      markets.push(...(body.markets || []));
+      cursor = body.cursor || '';
+      if (!cursor || !(body.markets || []).length) break;
+    }
     for (const m of markets) {
       const text = `${m.title || ''} ${m.yes_sub_title || ''} ${m.ticker}`.toLowerCase();
       if (needle && !text.includes(needle)) continue;
