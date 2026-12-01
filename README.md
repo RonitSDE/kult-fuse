@@ -53,4 +53,27 @@ Deploy with `render.yaml` or `deploy/Dockerfile`; [docs/PREDICT_V2_WINNING_HANDO
 
 ## Also in this repo
 
-`/perps/` is a separate research lab: a prediction-market-conditioned SOL-PERP mandate on Velocity. It is not PREDICT traction. See [docs/PERPS_LAB.md](docs/PERPS_LAB.md).
+`/perps/` is a separate research lab: a prediction-market-conditioned SOL-PERP mandate. It is not PREDICT traction. See [docs/PERPS_LAB.md](docs/PERPS_LAB.md).
+
+- **Signal:** a Solana-settled prediction market read from [Jupiter Prediction Markets](https://developers.jup.ag/docs/prediction) (`EVENT_SOURCE=jupiter`).
+- **Policy:** the Fuse program on Solana commits the probability → exposure curve, a $30 hard cap, a kill line and an expiry, and rejects any target off the curve.
+- **Execution:** Velocity on mainnet (`PERP_ADAPTER=velocity`). On devnet, a **simulated** venue (`PERP_ADAPTER=sim`); see the note below.
+
+### Verified devnet run
+
+Mandate `fuse_3f068e13f3`, Fuse account `AQHD73ShXr4eW5CDeC89kPzrXrpNUWrkLU9xm2kA8TAY`, program `C43aRCCQyAw28vCZ4GRTr8yPt7dTc8CbiY26VdZRRcEv`. Signal: Jupiter market `POLY-7477783`, "Solana above $70 on December 7?" (YES ≈ 0.60), which the curve maps to a $25 SOL-PERP long. The public verifier (`POST /api/verify`) returned **VERIFIED, 11/11 checks** for this run on 2026-12-01.
+
+| # | Step | Devnet transaction |
+|---|---|---|
+| 1 | Mandate created (`init_fuse`) | [3QeabapzJ…](https://solscan.io/tx/3QeabapzJq569xx71Ls1EH5g8fiRdsyJEsorizq8tZsJ8RKSjWEih6DhTat4ucJtqNh799mAKXHTvjvnzUYnCrEG?cluster=devnet) |
+| 2 | Armed (`arm_fuse`) | [26zs1v3Z…](https://solscan.io/tx/26zs1v3ZV2PWPvVB8zGK6tPa91T2Yp3xB4vrjTG7GDXEKSoddtC3xXL8A1uEkD1bDN5iTdiWqxDyKd7m3FionjvG?cluster=devnet) |
+| 3 | Jupiter probability recorded (`accept_observation`) | [zgUS6uHM…](https://solscan.io/tx/zgUS6uHMfjpAYkX3yWWYaWcWWUkVg4MrC63NZS56r9TacjyNe4Bjddp2z9HQeT9T9JZ61ZenUkQ5yysbL1KvH8E?cluster=devnet) |
+| 4 | $25 target approved by the program (`set_target`) | [3k9b12Po…](https://solscan.io/tx/3k9b12PSpJoTwFxsimixYCn1VXy16PXLEJzs5Q42ueY9YTacsmzd69uWEZeP7bcKLFmguZC9vEQ9nuFvetCfPyYw?cluster=devnet) |
+| 5 | Simulated fill: open 0 → 0.3466 SOL | [25H5cqht…](https://solscan.io/tx/25H5cqhtGHoAtuBM6moNYe4LGF8fQcYEYTtfsKCQtMZrYaVxTNSgo3dKHcbtVrjdjPDSaQzywkwfbeLAFxvPzHGs?cluster=devnet) |
+| 6 | Fill receipt anchored (`record_fill`) | [53toEQbY…](https://solscan.io/tx/53toEQbYwhx5ZnsGvXdwKeDUzqYJesTFj8gqZhQ72Po2FtkuWpLhuBFtMKaR42KUUqj6BFJsELzbjBCEasGVWMVz?cluster=devnet) |
+| 7 | Kill (`trigger_authorized_kill`) | [4yJLVLDW…](https://solscan.io/tx/4yJLVLDWfpC4mcsouJiHTwfVjENhmbb1sW8AJ9QwK2bKHHT85oy3B9jrKsVorBDBBxoomSXKedP3b9rPPg5AaAyZ?cluster=devnet) |
+| 8 | $0 target approved (`set_target`) | [3BCdaoKE…](https://solscan.io/tx/3BCdaoKEWCbUSddDW5cxygMPQytU1bVsmAU6anU16FTeFZ6Z4LfM4mb7ynViv1dE27dcy6rnT28RWLsyT688Vrax?cluster=devnet) |
+| 9 | Simulated fill: close 0.3466 → 0 SOL | [5zVvYG6Q…](https://solscan.io/tx/5zVvYG6Q2q6Vspp2CJ6vMravmRdRckVzvjbxmDxkC9pxsQYiTdpeJydjjCjRkMuM9Rvju2eERuiAvA4XDoaSL2FE?cluster=devnet) |
+| 10 | Close receipt anchored (`record_fill`) | [36hRTwoV…](https://solscan.io/tx/36hRTwoVyBaHzyBMoy6j2wzAxjQftBetPjhWMTDfdWjkXVtNPBNKivAwkbyZg7SRoC1ofijuxE7u6voHL2BZFQxj?cluster=devnet) |
+
+**Why devnet fills are simulated.** Velocity's devnet SOL-PERP oracle has not updated for about 44 days (`oracle_delay=9591130` slots), so the venue rejects every devnet order ("oracle not valid for low risk fills"). Velocity mainnet's oracle is live. The `sim` venue fills at **Velocity's live mainnet SOL-PERP oracle price** and writes one devnet memo transaction per fill (steps 5 and 9), signed by the venue wallet and labelled `KULT-FUSE SIMULATED FILL`. The verifier re-reads that memo from chain. Everything else in the table is a real Fuse program instruction. On mainnet, set `PERP_ADAPTER=velocity`; `sim` refuses to run outside devnet.
