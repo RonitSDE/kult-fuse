@@ -248,14 +248,26 @@ async function makeQuote({ quiet = false } = {}) {
     $('quoteFee').textContent = `${format(quote.feeRaw / 1e6)} mUSDC est.`;
     $('quoteMinimum').textContent = `${(quote.minRaw / 1e6).toLocaleString('en-US', { maximumFractionDigits: 6 })} ${side.toUpperCase()}`;
     const unresolved = journal().some(row => row.wallet === currentWallet() && pendingSwap(row));
-    quote.allowed = check.status === 'ALLOW_AS_APP_CHECK' && !unresolved;
-    $('mandateDecision').textContent = unresolved ? 'Previous swap awaiting finality'
-      : quote.allowed ? 'Within approved limits' : !session ? 'Approve session limits to trade' : check.reason;
+    const wallet = currentWallet();
+    let balance = null;
+    if (wallet) { try { balance = await getMusdcBalance(); } catch { /* RPC hiccup: fall through to the mandate check */ } }
+    if (revision !== quoteRevision) return;
+    const maxSingle = getLimits().maxSingle;
+    // The first thing the user must fix, in the order they would fix it.
+    const blocker = !wallet ? { short: 'Start a test wallet', long: 'Start with a Devnet test wallet: tap Get test funds.' }
+      : balance === 0 ? { short: 'No mUSDC balance', long: "You don't have any mUSDC yet. Tap Get test funds to receive free Devnet mUSDC." }
+      : balance != null && amount > balance ? { short: 'Not enough mUSDC', long: `Not enough balance: you have ${format(balance)} mUSDC but this trade needs ${amount}. Lower the amount or get test funds.` }
+      : Number.isFinite(maxSingle) && amount > maxSingle ? { short: `Over ${maxSingle} mUSDC trade limit`, long: `This trade is ${amount} mUSDC but your Max per trade limit is ${maxSingle}. Lower the amount or raise Max per trade.` }
+      : unresolved ? { short: 'Previous swap pending', long: 'Your previous swap is still awaiting finality. Wait for its receipt before trading again.' }
+      : !session ? { short: 'Approve limits to trade', long: 'Approve your session limits (Approve limits ↗) to start trading.' }
+      : check.status !== 'ALLOW_AS_APP_CHECK' ? { short: 'Trade unavailable', long: check.reason }
+      : null;
+    quote.allowed = !blocker;
+    $('mandateDecision').textContent = blocker ? blocker.long : 'Within approved limits';
     $('mandateDecision').className = quote.allowed ? 'allowed' : 'denied';
     $('tradeBtn').disabled = busy || !quote.allowed;
-    $('tradeBtn').textContent = quote.allowed ? `Approve ${amount} mUSDC · Buy ${side.toUpperCase()}` : 'Trade unavailable';
-    if (!quiet && !busy) setStatus(quote.allowed ? 'Check the minimum received before you approve.'
-      : !currentWallet() ? 'Start with a Devnet test wallet.' : $('mandateDecision').textContent);
+    $('tradeBtn').textContent = quote.allowed ? `Approve ${amount} mUSDC · Buy ${side.toUpperCase()}` : blocker.short;
+    if (!quiet && !busy) setStatus(quote.allowed ? 'Check the minimum received before you approve.' : blocker.long);
   } catch (error) {
     if (revision !== quoteRevision) return;
     clearQuote();
