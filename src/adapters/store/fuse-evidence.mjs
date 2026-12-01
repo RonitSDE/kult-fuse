@@ -8,7 +8,8 @@ const hex = (x) => Buffer.from(x ?? []).toString('hex');
 const field = (d, camel, snake) => d?.[camel] ?? d?.[snake];
 
 export function matchingFillRecord(events, { fusePda, receipt }) {
-  return events.some(({ name, data }) => name === 'FillRecorded'
+  // Anchor 0.31's Program coder camelCases event names ("fillRecorded"); the IDL says "FillRecorded".
+  return events.some(({ name, data }) => String(name).toLowerCase() === 'fillrecorded'
     && key(data?.fuse) === fusePda
     && hex(field(data, 'receiptHash', 'receipt_hash')) === receipt.hash
     && Number(field(data, 'executionNonce', 'execution_nonce')?.toString?.()) === Number(receipt.sequence)

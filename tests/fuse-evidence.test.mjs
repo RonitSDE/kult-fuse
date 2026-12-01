@@ -23,3 +23,9 @@ test('Fuse anchor: snake_case event fields and a fractional fill truncated on ch
   assert.equal(matchingFillRecord([ev], { fusePda: 'pda', receipt: r }), true);
   assert.equal(matchingFillRecord([ev], { fusePda: 'pda', receipt: { ...r, filledExposureAfterUsd: 25.2 } }), false);
 });
+
+test('Fuse anchor: Anchor 0.31 Program coder names the event "fillRecorded"', () => {
+  const ev = { ...event, name: 'fillRecorded' };
+  assert.equal(matchingFillRecord([ev], { fusePda: 'expected-pda', receipt }), true);
+  assert.equal(matchingFillRecord([{ ...event, name: 'TargetSet' }], { fusePda: 'expected-pda', receipt }), false);
+});
