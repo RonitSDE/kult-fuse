@@ -1,0 +1,24 @@
+{
+  "vaultPda": "8dfkGhuEPDxmVWGJLDJb6c8QXf54AXz1kgfh2cYjkGPz",
+  "marketPda": "4h6hM3cKpkVpiNJF9Sxthd5BwYP3ce4nfB3TUmQT9CHt",
+  "createVault": "4pJDmnpGpbjE6VExM5RspddsoKbnHiCuXws1uxRXjdnH2WhtRm8dXq36H51s5yaP4iXhbYHaJbLDLTEEM6wcrPTo",
+  "commitments": [
+    "5PJ97K7hTngezNKP4LQPuhzYHBx23HeC2Qdy2qHQD7pZoKsT5SeWTs8E3HVctreF2yCGtwn9Dv97WH2ccYP2XULg",
+    "2p85GNN2szpeZpMZJc9uLLMs7dy5QC6B4KBPLmtTapC53tg4L4P8AfUJ6Lv88WvhQaYmCrPddkUhWK6EttmGaKjW"
+  ],
+  "launch": "5WxngqgShwu3r5WJQ3iwBqBfR71j1wFnLDvB8NNTCMT4VGHtv4CNBDU7VqabK3DbQ79wqaN6bgqQWzyLDBJVqF3v",
+  "swaps": [
+    "2oFFSgiKee48Xh7pyRJMVz76hY3hgobN5w929cVHaVxjUVuyyZBwm9rjwfinZ5o9cgJ3hM9rHroQfqtcp8y1i3vR",
+    "meEqT2TqhXH38XFUcwWrudQMnrbJVVEEKEUpALNua3g1ccPewsjmfdh3r3LamvoVgrq7AULPm7X9Cp1BmMJ6jX1",
+    "5j5re9nbt6NP7L1NVg6sUH5gPrDA1C8FUAwVQLAav11TLxPujTGDoJC1X4v42QvrDT4CUZJcKY9XBRCnM5dQfQq8"
+  ],
+  "sell": "uW2PdNSgYvGyzPoP8ZiXeGwxZxXnKXQDALbnWHXcaSvQctiiUg5As18U4VKfXAoBJsn6hGs1MpNonnhN775La2o",
+  "resolution": "5LbSR3d5dG7UWADpcd3LUPGG5KrYxnMoWpXZVECWhC2cKxvp1q3upPkHrcjmgAx7rhukjzc4GHJ4JbfmbdqefTYZ",
+  "resolutionEvidenceUrl": "https://kult-fuse.onrender.com/?market=4h6hM3cKpkVpiNJF9Sxthd5BwYP3ce4nfB3TUmQT9CHt",
+  "claim": "2PYoup9sHrsNMr2peJrG8mFuZywFpBANbv9HPNAmkzuwMK3gViTHPQKwZq74sieCSJnQprKWSk2Hf8WSh9awaEJj",
+  "committerPayout": {
+    "allocation": "2qndtjuFwtERWzs29UxgAkd5ud58Mj3nfrRvMVbMVz9XwGq7tJFPSobaiPixG4WNKp2WdT8zP4G33efiJMjaamyp",
+    "residuals": "2rEjGminva3qsdfsBKrag9tcgeJ3KhLeM1ajM4cztNfrcpiNM87e98bU1id882Jfg13MdEVpaLX9K431yYnacNtS",
+    "claim": "5Y9YFhEmMEncBtSvzwVdZcBU3cwsTkrGXm9B1EX8ofHYG2PdMDE8RikwDzmfgW4FrcmNR5J5pWnZLgS42vXGyef5"
+  }
+}
