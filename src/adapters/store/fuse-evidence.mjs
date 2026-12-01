@@ -3,12 +3,17 @@
 const key = (x) => typeof x?.toBase58 === 'function' ? x.toBase58() : String(x ?? '');
 const hex = (x) => Buffer.from(x ?? []).toString('hex');
 
+// Event field names depend on the Anchor coder: camelCase from a Program, snake_case from a
+// BorshCoder over the raw IDL. Accept either.
+const field = (d, camel, snake) => d?.[camel] ?? d?.[snake];
+
 export function matchingFillRecord(events, { fusePda, receipt }) {
   return events.some(({ name, data }) => name === 'FillRecorded'
     && key(data?.fuse) === fusePda
-    && hex(data?.receiptHash) === receipt.hash
-    && Number(data?.executionNonce?.toString?.()) === Number(receipt.sequence)
-    && Number(data?.filledExposureUsd?.toString?.()) === Math.round(Number(receipt.filledExposureAfterUsd)));
+    && hex(field(data, 'receiptHash', 'receipt_hash')) === receipt.hash
+    && Number(field(data, 'executionNonce', 'execution_nonce')?.toString?.()) === Number(receipt.sequence)
+    // record_fill sends whole dollars via Math.trunc (anchor-fuse-client bn()); compare the same way.
+    && Number(field(data, 'filledExposureUsd', 'filled_exposure_usd')?.toString?.()) === Math.trunc(Number(receipt.filledExposureAfterUsd)));
 }
 
 export async function fuseFillEvidence({ connection, program, fusePda, signature, receipt }) {
