@@ -8,6 +8,7 @@
       "rule": "Resolves YES if the Pyth SOL/USD price published at 00:00:00 UTC on Sunday 2026-12-06 is above $200.00, and NO otherwise. The market creator resolves on PREDICT within an hour of the close and posts the price screenshot.",
       "resultSource": { "label": "Pyth SOL/USD", "url": "https://www.pyth.network/price-feeds/crypto-sol-usd" },
       "vaultPda": "Bo9ko8YzgbLrnBZhQG3ioGmiZcnngGjU9eygsTqm3BFY",
+      "marketPda": "5uxP6ZubXVhgMmfVV8qr9jKTv6Q4jZpbg9XM2BX6wyWF",
       "closesAt": "2026-12-06T00:00:00Z",
       "nextEventSlug": null
     }
