@@ -4,7 +4,7 @@
 # Free instances also sleep, which stops the live worker.
 services:
   - type: web
-    name: fuse
+    name: kult-fuse
     runtime: node
     # Jupiter's Prediction API blocks US and South Korean IPs. Render's default region is in the US,
     # so pin an EU region (also the closest Render region to the team in Dubai).

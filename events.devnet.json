@@ -1,0 +1,15 @@
+{
+  "events": [
+    {
+      "slug": "sol-above-200-sunday",
+      "title": "Will SOL close above $200 at 00:00 UTC on Sunday?",
+      "host": "KULT Fuse",
+      "hostUrl": "https://kult-fuse.onrender.com",
+      "rule": "Resolves YES if the Pyth SOL/USD price published at 00:00:00 UTC on Sunday 2026-12-06 is above $200.00, and NO otherwise. The market creator resolves on PREDICT within an hour of the close and posts the price screenshot.",
+      "resultSource": { "label": "Pyth SOL/USD", "url": "https://www.pyth.network/price-feeds/crypto-sol-usd" },
+      "vaultPda": "Bo9ko8YzgbLrnBZhQG3ioGmiZcnngGjU9eygsTqm3BFY",
+      "closesAt": "2026-12-06T00:00:00Z",
+      "nextEventSlug": null
+    }
+  ]
+}
