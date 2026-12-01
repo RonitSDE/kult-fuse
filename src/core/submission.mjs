@@ -9,7 +9,7 @@ export function assessSubmission({ manifest = {}, health = {}, state = {}, proof
   try { origin = new URL(publicUrl).origin; } catch { /* invalid URL */ }
   add('Public HTTPS app', Boolean(origin && origin.startsWith('https://') && origin === publicUrl), publicUrl || 'missing');
   add('Manifest, URL and health URL match', Boolean(origin && manifest.publicUrl === origin && manifest.healthUrl === `${origin}/healthz`));
-  add('Live host responds with current build', health.status === 'ok' && health.service === 'kult-fuse' && health.buildSha === state.integrity?.buildSha);
+  add('Live host responds with current build', health.status === 'ok' && health.service === 'fuse' && health.buildSha === state.integrity?.buildSha);
   add('Commit SHA and tag are supplied', SHA.test(manifest.buildSha || '') && Boolean(manifest.buildTag) && manifest.buildTag === state.integrity?.buildTag && manifest.buildSha === state.integrity?.buildSha);
   add('Demo video supplied', /^https:\/\//.test(manifest.demoVideo || ''));
   add('Same-cluster Fuse and venue', Boolean(manifest.fuseNetwork && manifest.fuseNetwork === manifest.venueNetwork && manifest.fuseNetwork === state.integrity?.network && manifest.fuseNetwork === health.network));

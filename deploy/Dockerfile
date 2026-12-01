@@ -8,9 +8,10 @@ COPY apps/predict/index.html apps/predict/vite.config.js ./apps/predict/
 COPY apps/predict/src ./apps/predict/src
 COPY apps/predict/public ./apps/predict/public
 ARG VITE_DEVNET_RPC=https://api.devnet.solana.com
+ARG VITE_DEVNET_RPC_FALLBACK=
 ARG VITE_FEATURED_MARKETS=
 ARG VITE_FEATURED_VAULTS=
-ENV VITE_DEVNET_RPC=$VITE_DEVNET_RPC VITE_FEATURED_MARKETS=$VITE_FEATURED_MARKETS VITE_FEATURED_VAULTS=$VITE_FEATURED_VAULTS
+ENV VITE_DEVNET_RPC=$VITE_DEVNET_RPC VITE_DEVNET_RPC_FALLBACK=$VITE_DEVNET_RPC_FALLBACK VITE_FEATURED_MARKETS=$VITE_FEATURED_MARKETS VITE_FEATURED_VAULTS=$VITE_FEATURED_VAULTS
 RUN npm --prefix apps/predict run check && npm --prefix apps/predict run build
 
 # Runtime continues supporting the archived Fuse perps lab at /perps/.
@@ -22,7 +23,7 @@ COPY src ./src
 COPY web ./web
 COPY scripts ./scripts
 COPY deploy/idl ./deploy/idl
-COPY policy.example.json policy.proof.json ./
+COPY policy.example.json policy.proof.json events.json ./
 COPY --from=predict-builder /app/apps/predict/dist ./apps/predict/dist
 RUN mkdir -p /app/.data && chown -R node:node /app
 USER node

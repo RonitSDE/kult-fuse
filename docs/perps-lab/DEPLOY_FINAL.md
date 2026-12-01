@@ -13,4 +13,4 @@ Every step ends in something you can link. Do them in order on one cluster (devn
 
 If an order times out, read the actual Velocity position and history before retrying. A killed mandate with residual exposure needs a venue close and an alert. A Fuse kill alone is never a flat position.
 
-**v1.8 additions:** review `docs/v1.8_RELEASE.md`, record a real DFlow upstream book sequence and confirm not only local fetch freshness. Before any increase, the worker also checks available collateral against max leverage. For agent-policy refusal run `npm run agent:demo`, but label this as OFFLINE PRECHECK only.
+**v1.8 additions:** review `docs/archive/v1.8_RELEASE.md`, record a real DFlow upstream book sequence and confirm not only local fetch freshness. Before any increase, the worker also checks available collateral against max leverage. For agent-policy refusal run `npm run agent:demo`, but label this as OFFLINE PRECHECK only.

@@ -1,8 +1,11 @@
 import {PROGRAM_ID,DEVNET_MUSDC,evaluatePrediction,recheckBeforeBroadcast} from '../../../src/predict/policy.mjs';
 import {LP_EXIT_JOURNAL_KIND} from '../../../src/predict/lp-exit.mjs';
+import {rankPositions} from '../../../src/predict/leaderboard.mjs';
 import {vaultStatus,vaultOdds} from '../../../src/predict/vault.mjs';
 import {fetchMarketList,refreshMarket,exactQuote,minForBps,ensureWallet,hasLegacyWallet,getWallet,availableWallets,connectWallet,disconnectWallet,restoreWallet,onWalletChange,getMusdcBalance,getOutcomeBalances,connection,buyPrediction,provideLiquidity,claimWinnings,faucet,exactSellQuote,sellPrediction,getOutcomeBalancesRaw,ensureSolForFees,readLpExitState,runLpExit,waitForConfirmation,explorer,fetchVaults,commitToVault,refundVaultCommit,claimVaultLp} from './predict-client.js';
 import { loadTradeSession, saveTradeSession, startTradeSession, withTradeLock } from './trade-session.js';
+import QRCode from 'qrcode';
+import { eventState as computeEventState, eventPollMs, createMarketSync, upsertMarket } from './event-phase.js';
 const $=id=>document.getElementById(id);
 const format=(n,digits=2)=>n != null && Number.isFinite(Number(n))?Number(n).toLocaleString('en-US',{maximumFractionDigits:digits}):'—';
 const short=s=>s?`${s.slice(0,5)}…${s.slice(-5)}`:'—';
@@ -10,7 +13,8 @@ const escapeHtml=s=>String(s).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>
 const journalKey='kult-fuse-predict-journal-v1';
 let markets=[],selected=null,side='yes',quote=null, busy=false,lastRefreshAt=0,quoteRevision=0,checkingReceipts=false;
 let vaults = [], selectedVault = null, vaultSide = 'yes', lifecycleProof;
-let linkedMarket, lifecycleRequest = 0;
+let activeEvent = null, eventPollTimer = null; // hosted event page state (see bootEvent)
+let linkedMarket, lifecycleRequest = 0, loadingVaults = false;
 function journal(){try{const arr=JSON.parse(localStorage.getItem(journalKey));return Array.isArray(arr)?arr:[]}catch{return []}}
 function writeJournal(entry){const items=journal();items.unshift(entry);localStorage.setItem(journalKey,JSON.stringify(items.slice(0,100)));renderJournal();}
 function setStatus(text,tone=''){const el=$('statusText');el.textContent=text;el.className='trade-status '+tone;}
@@ -76,14 +80,85 @@ function renderChips(){
  const counts={all:markets.length};for(const m of markets){const c=categoryOf(m.name);counts[c]=(counts[c]||0)+1;}
  $('marketChips').innerHTML=CATS.filter(([id])=>id==='all'||counts[id]).map(([id,label])=>`<button type="button" class="chip" data-cat="${id}" aria-pressed="${marketCat===id}">${label}<span>${counts[id]||0}</span></button>`).join('');
 }
+const isOpen=m=>!!m&&!m.resolved&&m.endTs>Date.now()/1000;
+// ---------- Arena standings ----------
+let standingsRevision = 0;
+async function loadStandings() {
+  const market = selected, revision = ++standingsRevision;
+  if (!market) {
+    $('standingsSub').textContent = 'Pick a market to see its standings.';
+    return renderStandingsMessage('Choose a market to load its finalized Fuse trades.');
+  }
+  try {
+    const response = await fetch(`/api/predict/standings?market=${encodeURIComponent(market.marketPda)}`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error();
+    const data = await response.json();
+    if (revision !== standingsRevision || selected?.marketPda !== market.marketPda) return;
+    renderStandings(market, data.positions || []);
+  } catch {
+    if (revision === standingsRevision) renderStandingsMessage('Standings are unavailable right now. They refresh every 30 seconds.');
+  }
+}
+function renderStandingsMessage(text, link) {
+  renderEventBoard([], selected);
+  const body = $('standingsBody'); body.replaceChildren();
+  const tr = document.createElement('tr'), td = document.createElement('td');
+  td.colSpan = 6; td.className = 'standings-empty'; td.textContent = text;
+  if (link) { const a = document.createElement('a'); a.href = link.href; a.textContent = link.text; td.append(' ', a); }
+  tr.append(td); body.append(tr); $('standingsYou').hidden = true;
+}
+function renderStandings(market, positions) {
+  const winningSide = market.resolved ? (market.winningSide === 1 ? 'yes' : market.winningSide === 2 ? 'no' : null) : null;
+  const rows = rankPositions(positions, winningSide ? { winningSide } : { priceYes: market.price });
+  renderEventBoard(rows, market);
+  $('standingsSub').textContent = market.resolved
+    ? `“${market.name}” resolved${winningSide ? ' ' + winningSide.toUpperCase() : ''}. Final standings value each winning token at 1 mUSDC.`
+    : isOpen(market)
+      ? `“${market.name}” is live. Standings value tokens at the current YES price of ${format(market.price * 100, 1)}% and move with it.`
+      : `“${market.name}” has closed. Standings use the last YES price until the result is in.`;
+  $('standingsCaption').textContent = `Standings for ${market.name}`;
+  if (!rows.length) {
+    return renderStandingsMessage(isOpen(market) ? 'No finalized trades on this market yet. Make the first call:' : 'No finalized Fuse trades were made on this market.',
+      isOpen(market) ? { href: '#markets', text: 'Trade YES or NO ↗' } : null);
+  }
+  const me = currentWallet(), body = $('standingsBody'); body.replaceChildren();
+  const signed = v => v === null ? '—' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${format(Math.abs(v))}`;
+  for (const row of rows.slice(0, 50)) {
+    const tr = document.createElement('tr'); if (row.wallet === me) tr.className = 'me';
+    const cell = (text, cls) => { const td = document.createElement('td'); td.textContent = text; if (cls) td.className = cls; tr.append(td); return td; };
+    cell(row.rank ?? '–', 'rank');
+    const who = cell(''); const a = document.createElement('a');
+    a.href = `https://solscan.io/account/${encodeURIComponent(row.wallet)}?cluster=devnet`; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    a.textContent = `${row.wallet.slice(0, 4)}…${row.wallet.slice(-4)}`; who.append(a);
+    const yes = Number(row.yesRaw) / 1e6, no = Number(row.noRaw) / 1e6;
+    cell([yes > 0 && `${format(yes)} YES`, no > 0 && `${format(no)} NO`].filter(Boolean).join(' · ') || 'Exited');
+    cell(format(row.spent), 'num');
+    const resultCell = cell(row.partial ? 'Unranked' : signed(row.result), `num ${row.result > 0 ? 'pos' : row.result < 0 ? 'neg' : ''}`);
+    if (row.partial) resultCell.title = 'Trade history is incomplete or a sale has no matching Fuse purchase.';
+    cell(row.returnPct === null ? '—' : `${signed(row.returnPct)}%`, `num ${row.returnPct > 0 ? 'pos' : row.returnPct < 0 ? 'neg' : ''}`);
+    body.append(tr);
+  }
+  const mine = rows.find(r => r.wallet === me);
+  $('standingsYou').hidden = !mine;
+  if (mine) {
+    $('standingsYou').replaceChildren();
+    const small = document.createElement('small'); small.textContent = market.resolved ? 'Your final rank' : 'Your rank right now';
+    const strong = document.createElement('strong'); strong.textContent = mine.rank ? `#${mine.rank} of ${rows.filter(row => row.rank !== null).length}` : 'Unranked';
+    const span = document.createElement('span'); span.textContent = mine.partial ? 'A sale had no matching Fuse purchase, or your trade history is incomplete, so this wallet isn’t ranked.' : mine.result === null ? '' : `${signed(mine.result)} mUSDC result`;
+    $('standingsYou').append(small, strong, span);
+  }
+}
+
+function marketStatus(m){return m.resolved?(m.winningSide===1?'Resolved · YES won':m.winningSide===2?'Resolved · NO won':'Resolved'):'Closed · awaiting result';}
 function renderMarkets(){
- $('marketCount').textContent=`${markets.length} active markets · onchain`;
+ const openCount=markets.filter(isOpen).length,closedCount=markets.length-openCount;
+ $('marketCount').textContent=`${openCount} live market${openCount===1?'':'s'}${closedCount?` · ${closedCount} closed`:''} · onchain`;
  renderChips();renderHero();
  if(!markets.length){$('marketsList').innerHTML='<div class="market-loading">No active PREDICT markets were found on devnet right now. Markets appear here as soon as a builder creates one.</div>';return;}
  const view=visibleMarkets();
  if(!view.length){$('marketsList').innerHTML='<div class="market-loading">No live markets match this filter.</div>';return;}
  $('marketsList').innerHTML=view.map(m=>{const y=Number.isFinite(m.price)?Math.round(m.price*100):null;const cat=CATS.find(c=>c[0]===categoryOf(m.name))[1];const soon=m.endTs-Date.now()/1000<3600;
-  return `<button type="button" aria-pressed="${selected?.marketPda===m.marketPda}" class="market-row ${selected?.marketPda===m.marketPda?'selected':''}" data-market="${escapeHtml(m.marketPda)}"><span class="row-main"><span class="row-tags"><span class="row-cat">${cat}</span><span class="row-ends ${soon?'soon':''}">${soon?'Closing · ':''}${relTime(m.endTs)}</span></span><b>${escapeHtml(m.name)}</b><span class="row-meta">#${Number(m.marketId)||'?'} · Ends ${new Date(m.endTs*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><span class="row-bar"><i data-w="${y??50}"></i></span></span><span class="row-odds"><span class="odd yes">Yes <b>${y??'—'}¢</b></span><span class="odd no">No <b>${y==null?'—':100-y}¢</b></span></span></button>`;}).join('');
+  return `<button type="button" aria-pressed="${selected?.marketPda===m.marketPda}" class="market-row ${selected?.marketPda===m.marketPda?'selected':''}" data-market="${escapeHtml(m.marketPda)}"><span class="row-main"><span class="row-tags"><span class="row-cat">${cat}</span><span class="row-ends ${!isOpen(m)?'closed':soon?'soon':''}">${!isOpen(m)?marketStatus(m):(soon?'Closing · ':'')+relTime(m.endTs)}</span></span><b>${escapeHtml(m.name)}</b><span class="row-meta">#${Number(m.marketId)||'?'} · Ends ${new Date(m.endTs*1000).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})}</span><span class="row-bar"><i data-w="${y??50}"></i></span></span><span class="row-odds"><span class="odd yes">Yes <b>${y??'—'}¢</b></span><span class="odd no">No <b>${y==null?'—':100-y}¢</b></span></span></button>`;}).join('');
  // CSP (style-src 'self') blocks inline style attributes in markup; set bar widths via the DOM.
  for(const bar of $('marketsList').querySelectorAll('.row-bar i[data-w]'))bar.style.width=`${Number(bar.dataset.w)}%`;
  $('marketsList').querySelectorAll('[data-market]').forEach(btn=>btn.addEventListener('click',()=>{if(busy)return;selected=markets.find(x=>x.marketPda===btn.dataset.market);onMarketChange();$('marketsList').querySelector('[aria-pressed="true"]')?.focus();}));
@@ -91,8 +166,8 @@ function renderMarkets(){
 // hero: the next live market to close, straight from devnet
 let heroMarket=null;
 function renderHero(){
- heroMarket=[...markets].filter(m=>Number.isFinite(m.price)).sort((a,b)=>a.endTs-b.endTs)[0]||null;
- $('chipMarkets').textContent=markets.length?format(markets.length,0):'0';
+ heroMarket=[...markets].filter(m=>isOpen(m)&&Number.isFinite(m.price)).sort((a,b)=>a.endTs-b.endTs)[0]||null;
+ $('chipMarkets').textContent=format(markets.filter(isOpen).length,0);
  if(!heroMarket){$('heroLiveTitle').textContent='No live market on devnet right now';$('heroTrade').disabled=true;$('heroLiveEnds').textContent='—';return;}
  const y=heroMarket.price*100;
  $('heroLiveTitle').textContent=heroMarket.name;
@@ -120,10 +195,11 @@ function renderLive(){
 async function refreshSlot(){try{$('chipSlot').textContent=format(await connection.getSlot('confirmed'),0);}catch{}}
 let walletBalance=null;
 async function refreshBalance(){
- if(!currentWallet()){walletBalance=null;$('walletBalance').textContent='Balance —';return;}
+ if(!currentWallet()){walletBalance=null;$('walletBalance').textContent='Balance —';renderEvent();return;}
  try{walletBalance=await getMusdcBalance();$('walletBalance').textContent=`Balance ${format(walletBalance)} mUSDC`;}catch{$('walletBalance').textContent='Balance unavailable';}
+ renderEvent();
 }
-function onMarketChange(){renderMarkets();renderProgress();clearQuote();renderDecay();renderLive();void refreshPosition();
+function onMarketChange(){renderMarkets();renderProgress();clearQuote();renderDecay();renderLive();void refreshPosition();void loadStandings();renderEvent();
  if(selected){$('tradeQuestion').textContent=selected.name;$('tradeExpiry').textContent=`Market #${selected.marketId} · ends ${new Date(selected.endTs*1000).toLocaleString()}`;$('yesOdds').textContent=`${(selected.price*100).toFixed(1)}%`;$('noOdds').textContent=`${((1-selected.price)*100).toFixed(1)}%`;$('marketExplorer').href=`https://solscan.io/account/${encodeURIComponent(selected.marketPda)}?cluster=devnet`;$('marketExplorer').classList.remove('hidden');}
  else{$('tradeQuestion').textContent='Choose a market on the left';$('marketExplorer').classList.add('hidden');}
  void makeQuote();
@@ -221,7 +297,7 @@ async function chooseWallet(id) {
   } catch (error) { setStatus(error.message, 'error'); }
 }
 
-async function createAndFund({ restore = false } = {}) {
+async function createAndFund({ restore = false, report = setStatus, statusId = 'statusText' } = {}) {
   if (busy) return;
   if (!currentWallet() && !confirm('Create a Devnet test wallet saved in this browser? It holds test funds only and comes back when you return. Clearing browser data removes it.')) return;
   setBusy(true);
@@ -229,21 +305,21 @@ async function createAndFund({ restore = false } = {}) {
     ensureWallet({ restore });
     renderWallet();
     if (restore) {
-      setStatus('Test wallet ready.', 'ok');
+      report('Test wallet ready.', 'ok');
       return;
     }
-    setStatus('Requesting test SOL and mUSDC from PREDICT…');
+    report('Requesting test SOL and mUSDC from PREDICT…');
     let result = null, faucetError = null;
     try { result = await faucet(); } catch (error) { faucetError = error; }
     const balance = await getMusdcBalance();
     // The PREDICT faucet may skip its SOL drip (reserve low or per-IP cap). Fees still need SOL.
-    if (!result?.sol) setStatus('Checking SOL for network fees…');
+    if (!result?.sol) report('Checking SOL for network fees…');
     const sol = await ensureSolForFees();
-    if (!sol.ok) { showSolHelp(sol, `Wallet has ${format(balance)} mUSDC.`); return; }
+    if (!sol.ok) { showSolHelp(sol, `Wallet has ${format(balance)} mUSDC.`, statusId); return; }
     if (faucetError && !(balance > 0)) throw faucetError;
-    setStatus(`Wallet ready: ${format(balance)} mUSDC and ${sol.sol.toFixed(3)} SOL for fees.${result?.signature ? ' Funding receipt ' + short(result.signature) + '.' : ''}`, 'ok');
+    report(`Wallet ready: ${format(balance)} mUSDC and ${sol.sol.toFixed(3)} SOL for fees.${result?.signature ? ' Funding receipt ' + short(result.signature) + '.' : ''}`, 'ok');
   } catch (error) {
-    failStatus(error);
+    report(error.message, 'error');
   } finally {
     setBusy(false);
     void makeQuote({ quiet: true });
@@ -351,7 +427,7 @@ async function reconcileReceipts() {
         setStatus(message[status], ['FINALIZED', 'CONFIRMED'].includes(status) ? 'ok' : 'error');
         if (status !== 'CONFIRMED') void makeQuote({ quiet: true });
       }
-      if (status === 'FINALIZED') void loadStats();
+      if (status === 'FINALIZED') { void loadStats(); void loadStandings(); }
     }
   } catch {
     // Keep the saved signature pending during a temporary RPC or API outage.
@@ -365,6 +441,7 @@ const receiptLabels = { SUBMITTED: 'Submitted', CONFIRMED: 'Confirmed · awaitin
   INDEPENDENTLY_VERIFIED: 'Legacy · confirmed', ONCHAIN_CONFIRMED_NOT_SWAP: 'Confirmed · vault activity',
   ONCHAIN_CONFIRMED_NOT_COUNTED_AS_TRADE: 'Confirmed · settlement or LP' };
 function renderJournal() {
+  queueMicrotask(renderEvent);
   const wallet = currentWallet();
   const entries = journal().filter(x => !wallet || x.wallet === wallet || !x.wallet);
   $('retryReceiptBtn').hidden = !entries.some(pendingSwap);
@@ -393,8 +470,8 @@ async function doClaim(){if(busy)return;try{const addr=$('claimMarketPda').value
 
 // Market formation uses PREDICT's REAL Commitment Vault program, not synthetic rewards.
 // ---------- v2.1.3: SOL for fees, sell before expiry, LP exit ----------
-function showSolHelp(sol, prefix = '') {
-  const el = $('statusText');
+function showSolHelp(sol, prefix = '', statusId = 'statusText') {
+  const el = $(statusId);
   el.className = 'trade-status error';
   el.textContent = `${prefix} This wallet has ${(sol.sol ?? 0).toFixed(4)} SOL and needs about 0.012 SOL for network fees. The devnet airdrop is rate-limited right now. Paste ${sol.address || 'your address'} into `.trim();
   const a = document.createElement('a');
@@ -560,6 +637,13 @@ function renderLifecycle() {
   $('lifecycleProof').hidden = !vault || lifecycleProof?.vaultPda !== vault.vaultPda;
   $('lifecycleProof').replaceChildren();
   if (!$('lifecycleProof').hidden) {
+    const proofLink = document.createElement('a');
+    proofLink.href = '/api/predict/lifecycle';
+    proofLink.className = 'mini-link';
+    proofLink.target = '_blank';
+    proofLink.rel = 'noopener noreferrer';
+    proofLink.textContent = 'Finalized proof pack ↗';
+    $('lifecycleProof').append(proofLink);
     for (const entry of lifecycleProof.receipts ?? []) {
       if (!/^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(entry.signature)) continue;
       const link = document.createElement('a');
@@ -582,7 +666,17 @@ function renderLifecycle() {
     if (index === state) el.setAttribute('aria-current', 'step');
     else el.removeAttribute('aria-current');
   });
-  $('lifeMarket').hidden = state !== 2;
+  $('lifecycleMetrics').hidden = !vault;
+  const backing = vault && vaultOdds(vault);
+  const outcome = ({1: 'YES', 2: 'NO'})[market?.winningSide];
+  $('lifeFundedYes').textContent = backing ? `${format(backing.yesPct, 1)}%` : '—';
+  $('lifeOpeningYes').textContent = Number.isFinite(market?.openingPriceBps)
+    ? `${format(market.openingPriceBps / 100, 2)}%` : 'Awaiting launch';
+  $('lifeLiveLabel').textContent = market?.resolved ? 'Resolved outcome' : market && !isOpen(market) ? 'Closing YES price' : 'Current YES price';
+  $('lifeLiveYes').textContent = market?.resolved ? (outcome || 'Resolved')
+    : Number.isFinite(market?.price) ? `${format(market.price * 100, 1)}%` : '—';
+  $('lifeMarket').hidden = !market;
+  $('lifeMarket').textContent = state === 2 ? 'Trade this market ↗' : 'See market and standings ↗';
   $('lifeClaim').hidden = !market?.resolved;
   $('vaultLpPayoutBtn').hidden = !(vault?.launched && market?.resolved);
   $('vaultLpPayoutNote').hidden = $('vaultLpPayoutBtn').hidden;
@@ -592,13 +686,11 @@ function renderLifecycle() {
   }
   $('vaultExplorer').href = `https://solscan.io/account/${encodeURIComponent(vault.vaultPda)}?cluster=devnet`;
   $('lifeMarket').href = vaultLink(vault, 'markets');
-  const result = ({1: 'YES', 2: 'NO'})[market?.winningSide];
-  const opening = Number.isFinite(market?.openingPriceBps) ? ` · Opening YES ${(market.openingPriceBps / 100).toFixed(2)}%` : '';
   $('lifecycleStatus').textContent = [
     'Accepting liquidity commitments', vault.launched ? 'Launched · loading market' :
       vault.yesTotal + vault.noTotal >= vault.minTotal ? 'Funding target met · awaiting launch' : 'Commit window closed',
-    'Trading on PREDICT' + opening,
-    market?.resolved ? ('Resolved' + (result ? ' ' + result : '') + opening) : 'Trading closed · awaiting resolution' + opening
+    'Trading on PREDICT',
+    market?.resolved ? 'Resolved on PREDICT' : 'Trading closed · awaiting resolution'
   ][state];
 }
 
@@ -606,6 +698,7 @@ function renderVaults() {
   const open = vaults.filter(v => vaultStatus(v).canCommit).length;
   $('vaultCount').textContent = `${open} open · ${vaults.length} shown`;
   $('chipVaults').textContent = format(open, 0);
+  const focusedVault = $('vaultList').contains(document.activeElement) ? document.activeElement.dataset.vault : null;
   $('vaultList').innerHTML = vaults.length ? vaults.map(v => {
     const state = v.launched ? 'Launched' : vaultStatus(v).canCommit ? 'Funding' : 'Closed';
     return `<button type="button" class="vault-row ${selectedVault?.vaultPda === v.vaultPda ? 'selected' : ''}" aria-pressed="${selectedVault?.vaultPda === v.vaultPda}" data-vault="${escapeHtml(v.vaultPda)}"><span><b>${escapeHtml(v.name)}</b><small>${format(v.yesTotal + v.noTotal)} / ${format(v.minTotal)} mUSDC committed</small></span><span class="pct">${state}</span></button>`;
@@ -616,6 +709,7 @@ function renderVaults() {
     $('vaultList').querySelector('[aria-pressed="true"]')?.focus();
     void loadLinkedMarket();
   }));
+  if (focusedVault) $('vaultList').querySelector(`[data-vault="${focusedVault}"]`)?.focus({preventScroll:true});
   renderVaultSelected();
 }
 
@@ -654,21 +748,30 @@ function renderVaultSelected(){
  if (v?.launched && !$('vaultClaimMarketPda').value) $('vaultClaimMarketPda').value = v.market;
  const odds=v?vaultOdds(v):null;
  $('vaultCrowdPrice').textContent=odds?`Crowd commitments: ${odds.yesPct.toFixed(1)}% YES / ${odds.noPct.toFixed(1)}% NO. This is funding distribution, not a quoted trading price.`:'No market-forming commitments yet. A launched market will have a separate actual pm-AMM trading price.';
- const allow=!!v && vaultStatus(v).canCommit && !!currentWallet() && !mandate()?.killed;
+ const funding = !!v && vaultStatus(v).canCommit;
+ const allow = funding && !!currentWallet() && !mandate()?.killed;
+ $('vaultFundBtn').hidden = !funding;
+ $('vaultFundBtn').disabled = busy;
+ $('vaultFundBtn').textContent = currentWallet() ? 'Request test funds ↗' : 'Create & fund test wallet ↗';
  $('vaultCommitBtn').disabled=busy||!allow;
  $('vaultCommitBtn').innerHTML=allow?'Commit real test liquidity ↗':(!v?'Choose an open vault ↗':!currentWallet()?'Start your test wallet first ↗':mandate()?.killed?'Session paused · no commitments':'Commitment unavailable');
  for(const [id,val] of [['vaultSideYes','yes'],['vaultSideNo','no']]){$(id).classList.toggle('selected',vaultSide===val);$(id).setAttribute('aria-pressed',String(vaultSide===val));}
 }
-async function loadVaults() {
+async function loadVaults({ quiet = false } = {}) {
+  if (loadingVaults) return;
+  loadingVaults = true;
   try {
     vaults = await fetchVaults();
     const requested = selectedVault?.vaultPda || new URLSearchParams(location.search).get('vault');
     selectedVault = vaults.find(v => v.vaultPda === requested) || vaults[0] || null;
     renderVaults();
-    void loadLinkedMarket();
+    renderEvent(); // a launch shows up here first; the event page reacts without waiting for the 30 s tick
+    await loadLinkedMarket();
   } catch {
     $('vaultCount').textContent = 'RPC unavailable';
-    vaultMessage('Vaults temporarily unavailable. Refresh to retry.', true);
+    if (!quiet) vaultMessage('Vaults temporarily unavailable. Refresh to retry.', true);
+  } finally {
+    loadingVaults = false;
   }
 }
 async function doVaultCommit(){if(busy)return;try{
@@ -698,6 +801,9 @@ async function doVaultClaim(refund=false){if(busy)return;try{
  }catch(e){vaultMessage(e.message,true)}finally{setBusy(false);}}
 
 function events(){
+ $('vaultFundBtn').addEventListener('click', () => createAndFund({
+   report: (message, tone) => vaultMessage(message, tone === 'error'), statusId: 'vaultStatus'
+ }));
  $('lifeClaim').addEventListener('click', () => { $('claimMarketPda').value = linkedMarket.marketPda; });
  $('shareVault').addEventListener('click', async () => {
    if (!selectedVault) return;
@@ -707,7 +813,7 @@ function events(){
  });
  $('refreshVaults').addEventListener('click',loadVaults);
  $('vaultSideYes').addEventListener('click',()=>{vaultSide='yes';renderVaultSelected();});$('vaultSideNo').addEventListener('click',()=>{vaultSide='no';renderVaultSelected();});$('vaultCommitBtn').addEventListener('click',doVaultCommit);$('vaultClaimBtn').addEventListener('click',()=>doVaultClaim(false));$('vaultRefundBtn').addEventListener('click',()=>doVaultClaim(true));
- $('walletBtn').addEventListener('click',e=>{e.stopPropagation();toggleWalletPanel();});$('walletPanel').addEventListener('click',e=>{e.stopPropagation();const b=e.target.closest('[data-wallet]');if(b)chooseWallet(b.dataset.wallet);});$('walletBurner').addEventListener('click',()=>{toggleWalletPanel(false);createAndFund();});$('walletDisconnect').addEventListener('click',async()=>{toggleWalletPanel(false);await disconnectWallet();setStatus('Wallet disconnected.');});document.addEventListener('click',()=>toggleWalletPanel(false));document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleWalletPanel(false);});onWalletChange(()=>{void refreshBalance();void refreshPosition();renderWallet();renderVaultSelected();void makeQuote({quiet:true});});$('fundBtn').addEventListener('click',createAndFund);$('restoreWalletBtn').addEventListener('click',()=>createAndFund({restore:true}));$('refreshMarkets').addEventListener('click',loadMarkets);
+ $('walletBtn').addEventListener('click',e=>{e.stopPropagation();toggleWalletPanel();});$('walletPanel').addEventListener('click',e=>{e.stopPropagation();const b=e.target.closest('[data-wallet]');if(b)chooseWallet(b.dataset.wallet);});$('walletBurner').addEventListener('click',()=>{toggleWalletPanel(false);createAndFund();});$('walletDisconnect').addEventListener('click',async()=>{toggleWalletPanel(false);await disconnectWallet();setStatus('Wallet disconnected.');});document.addEventListener('click',()=>toggleWalletPanel(false));document.addEventListener('keydown',e=>{if(e.key==='Escape')toggleWalletPanel(false);});onWalletChange(()=>{void refreshBalance();void refreshPosition();void loadStandings();renderWallet();renderVaultSelected();void makeQuote({quiet:true});});$('fundBtn').addEventListener('click',createAndFund);$('restoreWalletBtn').addEventListener('click',()=>createAndFund({restore:true}));$('refreshMarkets').addEventListener('click',loadMarkets);
  $('marketSearch').addEventListener('input',e=>{marketQuery=e.target.value;renderMarkets();});
  $('marketSort').addEventListener('change',e=>{marketSort=e.target.value;renderMarkets();});
  $('marketChips').addEventListener('click',e=>{const b=e.target.closest('[data-cat]');if(!b)return;marketCat=b.dataset.cat;renderMarkets();});
@@ -740,8 +846,21 @@ function events(){
  $('shareBtn').addEventListener('click',async()=>{if(!selected){setStatus('Select a market first','error');return;}const url=new URL(location.href);url.searchParams.set('market',selected.marketPda);try{await navigator.clipboard.writeText(url.toString());setStatus('Direct market challenge link copied','ok')}catch{setStatus('Copy this link: '+url,'error');}});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-lastRefreshAt>45_000)loadMarkets()});
 }
-renderWallet();renderProgress();renderJournal();events();void restoreWallet().then(refreshBalance);void refreshSlot();setInterval(refreshSlot,15000);setInterval(()=>{if(!busy&&!document.hidden){renderMarkets();renderLive();}},30000);loadStats();loadMarkets();loadVaults();void reconcileReceipts();void loadLifecycleProof();
-setInterval(()=>{if(!document.hidden&&!busy){loadStats();if(selected)makeQuote({ quiet: true });loadVaults();}},30_000);
+renderWallet();renderProgress();renderJournal();events();void restoreWallet().then(refreshBalance);void refreshSlot();setInterval(refreshSlot,15000);setInterval(() => {
+  if (busy || document.hidden) return;
+  renderMarkets();
+  renderLive();
+  void loadStats();
+  if (selected) void makeQuote({ quiet: true });
+  void loadVaults({ quiet: true });
+  void loadStandings();
+  renderEvent();
+}, 30_000);
+setInterval(() => { if (activeEvent && !document.hidden) renderEventClock(); }, 15_000);
+void loadStats();
+void bootEvent().finally(() => { void loadMarkets(); void loadVaults().then(scheduleEventPoll); });
+void reconcileReceipts();
+void loadLifecycleProof();
 
 setInterval(() => {
   if (document.hidden) return;
@@ -751,3 +870,253 @@ setInterval(() => {
     $('tradeBtn').textContent = 'Refresh expired quote';
   }
 }, 3000);
+
+// ---------- Hosted event page (?event=<slug>) ----------
+// One link for a live audience: get test funds → make a call → see the finalized receipt, with the
+// rule, the official result source and the leaders on the same screen. It drives the existing
+// trade, vault and claim flows; nothing here signs or sends anything by itself.
+const eventPhaseText = { loading: ['live', 'Loading'], funding: ['funding', 'Backing open'], launching: ['closed', 'Launching soon'], opening: ['live', 'Opening trading…'],
+  live: ['live', 'Live'], closed: ['closed', 'Closed · result pending'], resolved: ['resolved', 'Resolved'] };
+
+async function bootEvent() {
+  const slug = new URLSearchParams(location.search).get('event');
+  if (!slug) { void showLiveEventChip(); return; }
+  document.body.classList.add('event-mode');
+  $('event').hidden = false;
+  try {
+    const response = await fetch(`/api/predict/event?slug=${encodeURIComponent(slug)}`, { signal: AbortSignal.timeout(8000) });
+    if (!response.ok) throw new Error('not found');
+    activeEvent = (await response.json()).event;
+  } catch {
+    $('eventTitle').textContent = 'This event link isn’t active.';
+    $('eventStatus').hidden = true;
+    $('eventHost').textContent = 'It may have ended or the link may be mistyped.';
+    $('event').querySelector('.event-grid').hidden = true;
+    const back = document.createElement('a'); back.className = 'event-btn'; back.href = location.pathname + '#markets'; back.textContent = 'See live markets';
+    $('eventTitle').after(back);
+    document.body.classList.remove('event-mode');
+    return;
+  }
+  // Point the existing loaders at the event's market and vault.
+  const params = new URLSearchParams(location.search);
+  if (activeEvent.marketPda) params.set('market', activeEvent.marketPda);
+  if (activeEvent.vaultPda) params.set('vault', activeEvent.vaultPda);
+  history.replaceState(null, '', `${location.pathname}?${params}${location.hash}`);
+  document.title = `${activeEvent.title} · Fuse`;
+  $('eventTitle').textContent = activeEvent.title;
+  const host = $('eventHost'); host.replaceChildren();
+  if (activeEvent.host) {
+    host.append('Hosted by ');
+    if (activeEvent.hostUrl) { const a = document.createElement('a'); a.href = activeEvent.hostUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = activeEvent.host; host.append(a); }
+    else host.append(activeEvent.host);
+  } else host.textContent = 'Live prediction event on Solana devnet';
+  $('eventRule').textContent = activeEvent.rule;
+  $('eventSource').textContent = `${activeEvent.resultSource.label} ↗`;
+  $('eventSource').href = activeEvent.resultSource.url;
+  const link = eventLink();
+  $('eventLinkText').textContent = link.replace(/^https?:\/\//, '');
+  try { $('eventQr').src = `data:image/svg+xml;utf8,${encodeURIComponent(await QRCode.toString(link, { type: 'svg', margin: 0, errorCorrectionLevel: 'M', color: { dark: '#0b1013', light: '#e9f0e9' } }))}`; }
+  catch { $('eventQr').hidden = true; }
+  if (activeEvent.nextEventSlug) { $('eventNext').hidden = false; $('eventNext').href = `?event=${encodeURIComponent(activeEvent.nextEventSlug)}`; }
+  renderEvent();
+}
+
+function eventLink() { return `${location.origin}${location.pathname}?event=${encodeURIComponent(activeEvent.slug)}`; }
+
+async function showLiveEventChip() {
+  try {
+    const response = await fetch('/api/predict/events', { signal: AbortSignal.timeout(8000) });
+    const next = response.ok ? (await response.json()).events?.find(e => Date.parse(e.closesAt) > Date.now()) : null;
+    if (!next) return;
+    $('liveEventText').textContent = `Live event: ${next.title}`;
+    $('liveEventChip').href = `?event=${encodeURIComponent(next.slug)}`;
+    $('liveEventChip').hidden = false;
+  } catch {}
+}
+
+function eventNote(text, tone = '') { const n = $('eventNote'); n.textContent = text; n.dataset.tone = tone; }
+
+function eventState() {
+  return computeEventState({ event: activeEvent, vaults, markets, selected });
+}
+
+// The vault launched while the page was open: read the new market from chain and switch to it.
+const eventMarketSync = createMarketSync({
+  fetchMarket: refreshMarket,
+  onMarket(market) {
+    markets = upsertMarket(markets, market);
+    const params = new URLSearchParams(location.search);
+    if (params.get('market') !== market.marketPda) {
+      params.set('market', market.marketPda);
+      history.replaceState(null, '', `${location.pathname}?${params}${location.hash}`);
+    }
+    // Never swap the selected market under an in-flight trade; the next render picks it up.
+    if (!busy && selected?.marketPda !== market.marketPda) { selected = market; onMarketChange(); }
+    else renderEvent();
+  }
+});
+
+// Re-read the event's vault on a phase-dependent cadence (5 s around the launch).
+function scheduleEventPoll() {
+  clearTimeout(eventPollTimer);
+  if (!activeEvent?.vaultPda) return;
+  const { phase, vault } = eventState();
+  if (phase === 'live' || phase === 'closed' || phase === 'resolved') return; // the 30 s refresh covers these
+  eventPollTimer = setTimeout(async () => {
+    if (!document.hidden) { await loadVaults({ quiet: true }); renderEvent(); }
+    scheduleEventPoll();
+  }, eventPollMs({ phase, vault }));
+}
+
+function countdown(toSec) {
+  const left = Math.max(0, Math.round(toSec - Date.now() / 1000));
+  const d = Math.floor(left / 86400), h = Math.floor(left % 86400 / 3600), m = Math.floor(left % 3600 / 60);
+  return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : m ? `${m}m` : left ? '<1m' : 'now';
+}
+
+function renderEventClock() {
+  if (!activeEvent) return;
+  const { vault, market, phase } = eventState();
+  const label = { funding: 'Backing closes in', launching: 'Launch', opening: 'Launch', live: 'Closes in', closed: 'Closed', resolved: 'Resolved', loading: 'Closes in' }[phase];
+  $('eventTimeLabel').textContent = label;
+  $('eventTime').textContent = phase === 'funding' ? countdown(vault.commitEndTs)
+    : phase === 'live' ? countdown(market.endTs)
+    : phase === 'launching' ? 'Pending' : phase === 'opening' ? 'Now' : phase === 'loading' ? countdown(Date.parse(activeEvent.closesAt) / 1000)
+    : new Date((market?.endTs || Date.parse(activeEvent.closesAt) / 1000) * 1000).toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+function latestEventReceipt(vault, marketPda) {
+  const me = currentWallet();
+  if (!me) return null;
+  return journal().find(e => e.wallet === me && ((marketPda && e.marketPda === marketPda && !e.kind) || (vault && e.kind === 'VAULT_COMMIT' && e.marketPda === vault.vaultPda))) || null;
+}
+
+function renderEvent() {
+  if (!activeEvent) return;
+  const { vault, market, marketPda, phase } = eventState();
+  if (marketPda && !market) void eventMarketSync.sync(marketPda);
+  const [tone, label] = eventPhaseText[phase];
+  const status = $('eventStatus');
+  status.dataset.tone = tone;
+  status.textContent = phase === 'resolved' ? `Resolved · ${market.winningSide === 1 ? 'YES' : market.winningSide === 2 ? 'NO' : 'see result'}` : label;
+
+  // Price block
+  const odds = vault ? vaultOdds(vault) : null;
+  if (phase === 'resolved') {
+    $('eventYesLabel').textContent = 'Result';
+    $('eventYes').textContent = market.winningSide === 1 ? 'YES' : market.winningSide === 2 ? 'NO' : '—';
+  } else if (market && Number.isFinite(market.price)) {
+    $('eventYesLabel').textContent = phase === 'closed' ? 'Final YES price' : 'Chance of YES right now';
+    $('eventYes').textContent = `${format(market.price * 100, 1)}%`;
+  } else if (odds) {
+    $('eventYesLabel').textContent = 'Backers saying YES';
+    $('eventYes').textContent = `${format(odds.yesPct, 0)}%`;
+  } else { $('eventYesLabel').textContent = phase === 'loading' ? 'Loading the market from Solana devnet…' : 'Chance of YES'; $('eventYes').textContent = ''; }
+  $('eventOpening').textContent = Number.isFinite(market?.openingPriceBps) && market.openingPriceBps > 0 ? `${format(market.openingPriceBps / 100, 1)}% YES` : 'Set at launch';
+  const backing = $('eventBacking'); backing.replaceChildren();
+  if (vault) {
+    backing.append(`${format(Number(vault.yesTotal) + Number(vault.noTotal), 0)} mUSDC`);
+    if (odds) { const sm = document.createElement('small'); sm.textContent = `${format(odds.yesPct, 0)}% said YES`; backing.append(sm); }
+  } else backing.textContent = '—';
+  renderEventClock();
+
+  // Step 1: funds
+  const wallet = currentWallet();
+  const funded = Boolean(wallet) && walletBalance != null && walletBalance > 0;
+  $('eventStepFund').dataset.done = String(funded);
+  $('eventFundBtn').hidden = funded;
+  $('eventFundBtn').textContent = wallet ? 'Top up test funds' : 'Get test funds';
+  $('eventFundText').textContent = funded ? `You have ${format(walletBalance)} test mUSDC.` : 'Devnet mUSDC and SOL. No real money and no sign-up.';
+
+  // Step 2: the call (or the claim)
+  const receipt = latestEventReceipt(vault, marketPda);
+  const callBtns = [$('eventYesBtn'), $('eventNoBtn')];
+  $('eventSides').hidden = !['funding', 'live'].includes(phase) && phase !== 'resolved';
+  let callTitle = 'Make your call', callText = 'Back YES or NO. Sell any time before the close if you change your mind.';
+  if (phase === 'funding') { callTitle = 'Back the market'; callText = 'Commit test mUSDC to YES or NO. Commitments set the opening odds and become the market’s liquidity when it launches.'; }
+  else if (phase === 'launching') { callTitle = 'Trading opens at launch'; callText = 'Backing has closed. Trading starts as soon as the market launches.'; }
+  else if (phase === 'opening') { callTitle = 'Trading is opening'; callText = 'The market just launched. Loading it from Solana devnet; this page switches to live trading on its own.'; }
+  else if (phase === 'closed') { callTitle = 'Trading has closed'; callText = `The result comes from ${activeEvent.resultSource.label}. Winners can claim once it’s posted.`; }
+  else if (phase === 'resolved') { callTitle = 'Claim your payout'; callText = 'Each winning token pays 1 mUSDC. If you backed the vault, claim your pool share from the vault section.'; }
+  $('eventCallTitle').textContent = callTitle;
+  $('eventCallText').textContent = callText;
+  if (phase === 'resolved') {
+    callBtns[0].textContent = 'Claim winnings'; callBtns[1].hidden = true;
+  } else {
+    callBtns[0].textContent = 'Back YES'; callBtns[1].hidden = false; callBtns[1].textContent = 'Back NO';
+  }
+  callBtns.forEach(b => { b.disabled = busy || !['funding', 'live', 'resolved'].includes(phase); });
+  $('eventStepCall').dataset.done = String(Boolean(receipt));
+
+  // Step 3: receipt
+  const rec = $('eventReceiptText'); rec.replaceChildren();
+  const finalized = receipt && (receipt.status === 'FINALIZED' || receipt.kind === 'VAULT_COMMIT');
+  if (!receipt) rec.textContent = 'Your call counts once it’s finalized on Solana. It then shows in the standings.';
+  else {
+    const what = receipt.kind === 'VAULT_COMMIT' ? `Backed ${String(receipt.side).toUpperCase()} with ${format(receipt.amount)} mUSDC`
+      : `${receipt.action === 'sell' ? 'Sold' : 'Bought'} ${String(receipt.side).toUpperCase()}`;
+    const state = receipt.kind === 'VAULT_COMMIT' ? 'confirmed on Solana' : receipt.status === 'FINALIZED' ? 'finalized on Solana and counted'
+      : ['FAILED', 'EXPIRED', 'VERIFICATION_REJECTED', 'UNAVAILABLE'].includes(receipt.status) ? 'not counted: check the receipt' : 'waiting for finality…';
+    rec.append(`${what}: ${state}. `);
+    const a = document.createElement('a'); a.href = explorer(receipt.signature); a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = 'View on Solscan ↗';
+    rec.append(a);
+  }
+  $('eventStepReceipt').dataset.done = String(Boolean(finalized));
+  const current = !funded ? 'eventStepFund' : !receipt ? 'eventStepCall' : !finalized ? 'eventStepReceipt' : null;
+  for (const id of ['eventStepFund', 'eventStepCall', 'eventStepReceipt']) $(id).dataset.current = String(id === current);
+}
+
+function renderEventBoard(rows, market) {
+  if (!activeEvent) return;
+  const { marketPda } = eventState();
+  if (!market || market.marketPda !== marketPda) return;
+  const list = $('eventBoard'); list.replaceChildren();
+  $('eventBoardTitle').textContent = market.resolved ? 'Final standings' : 'Leading right now';
+  const ranked = rows.filter(r => r.rank !== null).slice(0, 5);
+  if (!ranked.length) { const li = document.createElement('li'); li.className = 'event-board-empty'; li.textContent = 'No finalized calls yet. Be the first.'; list.append(li); return; }
+  const me = currentWallet();
+  for (const r of ranked) {
+    const li = document.createElement('li'); if (r.wallet === me) li.className = 'me';
+    const who = document.createElement('span'); who.textContent = r.wallet === me ? 'You' : `${r.wallet.slice(0, 4)}…${r.wallet.slice(-4)}`;
+    const res = document.createElement('span'); res.className = r.result > 0 ? 'pos' : r.result < 0 ? 'neg' : '';
+    res.textContent = `${r.result > 0 ? '+' : r.result < 0 ? '−' : ''}${Math.abs(r.result).toFixed(2)}`;
+    li.append(who, res); list.append(li);
+  }
+}
+
+function eventFocus(target) {
+  const el = $(target);
+  el?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' });
+  setTimeout(() => el?.focus({ preventScroll: true }), 350);
+}
+function eventCall(which) {
+  const { vault, market, phase } = eventState();
+  if (phase === 'resolved') {
+    $('claimMarketPda').value = market.marketPda;
+    eventNote('Claiming your winnings…');
+    void doClaim().then(() => { const st = $('statusText'); eventNote(st.textContent, /error/.test(st.className) ? 'error' : 'ok'); renderEvent(); });
+    return;
+  }
+  if (phase === 'funding' && vault) {
+    selectedVault = vault; vaultSide = which; renderVaultSelected();
+    eventNote(`Backing ${which.toUpperCase()}: enter an amount and confirm in the vault section.`);
+    eventFocus('vaultAmount'); return;
+  }
+  if (phase === 'live' && market) {
+    if (selected?.marketPda !== market.marketPda) { selected = market; onMarketChange(); }
+    side = which; renderSide(); void makeQuote();
+    eventNote(`Calling ${which.toUpperCase()}: choose an amount, review the minimum and confirm.`);
+    eventFocus('tradeAmount');
+  }
+}
+$('eventYesBtn').addEventListener('click', () => eventCall('yes'));
+$('eventNoBtn').addEventListener('click', () => eventCall('no'));
+$('eventFundBtn').addEventListener('click', () => { void createAndFund({ report: (text, tone) => eventNote(text, tone === 'ok' ? 'ok' : tone === 'error' ? 'error' : ''), statusId: 'eventNote' }); });
+$('eventShareBtn').addEventListener('click', async () => {
+  const link = eventLink();
+  try {
+    if (navigator.share && matchMedia('(pointer: coarse)').matches) { await navigator.share({ title: activeEvent.title, url: link }); return; }
+    await navigator.clipboard.writeText(link); $('eventShareBtn').textContent = 'Link copied';
+    setTimeout(() => { $('eventShareBtn').textContent = 'Copy link'; }, 2000);
+  } catch {}
+});

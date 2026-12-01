@@ -90,7 +90,7 @@ export function verifyPredictSwapTx(tx, { signature, wallet, marketPda, expected
     attribution = 'FUSE_API_ATTESTED';
     attestationId = memoText(memos[0]).split(':')[4];
   } else if (requireAppMemo && attribution === 'NONE') {
-    return err('Swap was not sent through KULT Fuse (no self-declared app memo)');
+    return err('Swap was not sent through Fuse (no app memo)');
   }
 
   const usdcDelta=tokenAmount(tx.meta.postTokenBalances, wallet, DEVNET_MUSDC)-tokenAmount(tx.meta.preTokenBalances, wallet, DEVNET_MUSDC);

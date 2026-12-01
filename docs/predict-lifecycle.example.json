@@ -8,5 +8,6 @@
   "sell": null,
   "resolution": null,
   "resolutionEvidenceUrl": null,
-  "claim": null
+  "claim": null,
+  "committerPayout": null
 }

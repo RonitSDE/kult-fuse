@@ -100,7 +100,7 @@ const chain = {
 };
 
 const result = await verifyExecution({ fuse, receipts, chain });
-console.log(`\nKULT FUSE VERIFIER  (${proofFile || appUrl || 'local'} · rpc ${rpc})\n==================`);
+console.log(`\nFUSE VERIFIER  (${proofFile || appUrl || 'local'} · rpc ${rpc})\n==================`);
 for (const c of result.checks) console.log(`${c.ok ? 'PASS' : 'FAIL'}  ${c.name.padEnd(34)} ${String(c.actual)}`);
 for (const f of result.fills) {
   console.log(`\n${f.status.padEnd(10)} ${f.reason}  position $${f.positionUsd}  residual $${f.residualUsd}  status ${f.fuseStatus}  ${new Date(f.timestampMs).toISOString()}`);

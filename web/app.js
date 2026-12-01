@@ -1,5 +1,5 @@
 import { DEMO_LABELS, demoSnapshot, isSyntheticState, thresholdRows } from "./experience.mjs";
-// KULT Fuse dashboard. Plain DOM, no build step. All data text goes through textContent.
+// Fuse dashboard. Plain DOM, no build step. All data text goes through textContent.
 const $ = (s) => document.querySelector(s);
 const SVGNS = 'http://www.w3.org/2000/svg';
 const isSig = (v) => typeof v === 'string' && /^[1-9A-HJ-NP-Za-km-z]{86,88}$/.test(v);
@@ -166,13 +166,25 @@ function renderMobileCurve(policy, p) {
 }
 
 /* ---------------- signal ---------------- */
+const SOURCE_NAMES = { jupiter: 'Jupiter Prediction Markets', polymarket: 'Polymarket', kalshi: 'Kalshi', dflow: 'Kalshi via DFlow' };
+const titleCase = (v) => String(v || '').replace(/^./, (c) => c.toUpperCase());
+function signalSourceLine(m, { recorded = false } = {}) {
+  if (!m) return 'Prediction market signal';
+  const src = SOURCE_NAMES[m.kind] || (m.kind ? titleCase(m.kind) : 'Kalshi via DFlow');
+  const origin = m.kind === 'jupiter' && m.provider ? ` · ${titleCase(m.provider)} market, settles on Solana` : '';
+  if (recorded) return `${src}${origin} · live trading off · recorded run below`;
+  const closes = m.endDateMs ? ` · closes ${new Date(m.endDateMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
+  return `${src}${origin}${closes}`;
+}
+
 function renderSignal(market, quote, policy) {
   const q = $('#heroTitle');
-  if (market?.question) { q.textContent = market.question; q.dataset.empty = 'false'; }
-  else { q.textContent = state?.setup?.signalError ? 'No market selected yet' : 'Loading the committed market…'; q.dataset.empty = 'true'; }
-  const src = market?.kind === 'jupiter' ? 'Jupiter Prediction Markets (Solana)' : market?.kind === 'polymarket' ? 'Polymarket' : market?.kind === 'kalshi' ? 'Kalshi' : 'Kalshi via DFlow';
-  const closes = market?.endDateMs ? ` · closes ${new Date(market.endDateMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
-  $('#marketMeta').textContent = `${src} · ${market?.ticker || 'YES outcome'}${closes}`;
+  // Not live but a verified run is recorded: show that run's market rather than an empty state.
+  const archive = state?.mode === 'setup' ? state?.archive : null;
+  const shown = market || archive?.market || null;
+  if (shown?.question) { q.textContent = shown.question; q.dataset.empty = 'false'; }
+  else { q.textContent = state?.setup?.signalError ? 'Live signal paused' : 'Loading the committed market…'; q.dataset.empty = 'true'; }
+  $('#marketMeta').textContent = signalSourceLine(shown, { recorded: !market && Boolean(archive) });
   const p = quote?.probability;
   if (!sim) $('#probValue').textContent = p == null ? '' : `${(p * 100).toFixed(1)}%`;
   document.querySelector('.prob').classList.toggle('hidden', p == null && !sim);
@@ -188,10 +200,14 @@ function renderSignal(market, quote, policy) {
     $('#bookMid').style.left = `${quote.probability * 100}%`;
   }
   const quality = $('#quality');
-  if (!quote) { quality.dataset.ok = 'false'; quality.textContent = state?.setup?.signalError ? 'No signal configured' : 'Waiting for a quote'; }
+  if (!quote) { quality.dataset.ok = 'false'; quality.textContent = state?.archive ? 'Live signal off' : state?.setup?.signalError ? 'Live signal paused' : 'Waiting for a quote'; }
   else if (quote.quality) { quality.dataset.ok = 'true'; quality.textContent = 'Usable signal'; }
   else { quality.dataset.ok = 'false'; quality.textContent = `${words(quote.qualityReason)} quote · risk increases on hold`; }
-  setRich($('#explain'), quote?.explain || (state?.setup?.signalError ? `Signal: ${state.setup.signalError}` : 'The signal is graded before it can raise exposure: it must be fresh, tight and deep.'));
+  // Visitors never see operator diagnostics; signed-in operators get them in the setup checklist.
+  setRich($('#explain'), quote?.explain || (state?.mode === 'setup' && state?.archive
+    ? `The live mandate is off. Its last run passed the verifier against Solana devnet (${state.archive.passed}/${state.archive.checks} checks): replay it, or open each transaction on Solscan below.`
+    : state?.setup?.signalError ? 'The live signal is unavailable right now, so nothing can execute. The committed curve is real: try it as the agent.'
+    : 'The signal is graded before it can raise exposure: it must be fresh, tight and deep.'));
 }
 
 /* ---------------- decision ---------------- */
@@ -273,7 +289,7 @@ function renderProof() {
     const value = item?.value;
     const ok = Boolean(value && (kind === 'account' || isSig(value)));
     const tail = ok ? el('a', { class: 'val', href: kind === 'tx' ? explorer('tx', value, k.startsWith('venue') ? state?.position?.cluster : null) : explorer('account', value), target: '_blank', rel: 'noreferrer', text: short(value) })
-      : el('span', { class: 'val', text: !live ? 'After go-live' : proof ? 'Not yet' : 'Loading…' });
+      : el('span', { class: 'val', text: proof?.archived ? 'Not in this run' : !live ? 'After go-live' : proof ? 'Not yet' : 'Loading…' });
     root.append(el('li', { 'data-ok': String(ok) }, el('span', { class: 'dot', 'aria-hidden': 'true' }), el('span', { class: 'what', text: label }), tail));
   }
 }
@@ -308,6 +324,8 @@ function renderMarketContext() {
   const ctx=marketContext;
   const d=ctx?.signal || ctx?.dflow;
   const k=ctx?.kalshi;
+  const kind=d?.kind || state?.archive?.market?.kind || state?.market?.kind || null;
+  if (kind && kind!=='dflow') return renderSignalSource(kind, d);
   const srcName=d?.kind==='jupiter'?'Jupiter':d?.kind==='kalshi'?'Kalshi':d?.kind==='polymarket'?'Polymarket':'DFlow';
   const lbl=document.querySelector('.primary-source .market-source-label b'); if (lbl) lbl.textContent=`${srcName} · mandate signal`;
   $('#marketDflowPrice').textContent=d?.quote != null ? pct(d.quote) : '—';
@@ -324,6 +342,29 @@ function renderMarketContext() {
   $('#marketReferenceTime').textContent=k?.quoteTime ? `Kalshi observed ${new Date(k.quoteTime).toLocaleString()} · cached REST reference, never order entry` : 'Kalshi API requires no credentials for this read-only reference.';
 }
 
+// With a Solana-settled signal there is no second market to compare against: say where the price
+// comes from instead of showing an empty reference card.
+function renderSignalSource(kind, d) {
+  const m=state?.market || state?.archive?.market || {};
+  const name=SOURCE_NAMES[kind] || titleCase(kind);
+  $('#marketContextTitle').textContent='The signal, and where it comes from';
+  document.querySelector('.primary-source .market-source-label b').textContent=`${name.split(' ')[0]} · mandate signal`;
+  $('#marketDflowPrice').textContent=d?.quote != null ? pct(d.quote) : state?.archive ? 'OFF' : '—';
+  $('#marketDflowDetail').textContent=d?.quote != null ? `${d.market||m.ticker||'market'} · ${d.usable?'usable for policy':'increases on hold'} · ${d.quoteAgeSec==null?'age unknown':`age ${Math.round(d.quoteAgeSec)}s`}`
+    : state?.archive ? 'Live trading is off; the recorded run is below.' : 'Waiting for the first quote';
+  document.querySelector('.reference-source .market-source-label b').textContent='Source · settlement';
+  document.querySelector('.reference-source .market-tag').textContent='CONTEXT';
+  const provider=m.provider || d?.provider;
+  $('#marketKalshiPrice').textContent=kind==='jupiter' ? (provider ? titleCase(provider) : 'Jupiter') : name;
+  const closes=(m.endDateMs || d?.endDateMs) ? ` · closes ${new Date(m.endDateMs || d.endDateMs).toLocaleDateString([], { dateStyle: 'medium' })}` : '';
+  $('#marketKalshiDetail').textContent=kind==='jupiter'
+    ? `${provider ? `${titleCase(provider)} market listed on` : 'Listed on'} Jupiter Prediction Markets · payouts settle on Solana${closes}`
+    : `${name}${closes}`;
+  $('#marketComparison').dataset.status='SIMILAR';
+  $('#marketComparison').textContent=`Only the ${name.split(' ')[0]} YES order book feeds the policy, and only when it is fresh, tight and deep. Nothing on this page can authorize a trade.`;
+  $('#marketReferenceTime').textContent='';
+}
+
 /* ---------- Current-mandate decision journal; no invented execution proof ---------- */
 function renderJournal() {
   const synthetic=isSyntheticState(state);
@@ -337,7 +378,7 @@ function renderJournal() {
   $('#journalFills').textContent=data ? summary.capturedFills : '—';
   $('#journalVerified').textContent=data ? verifiedCount : '—';
   const list=$('#journalEvents'); list.replaceChildren();
-  if (!data) { list.append(el('li',{class:'empty',text:'No decision journal available; the runtime may be in setup mode.'})); return; }
+  if (!data) { list.append(el('li',{class:'empty',text:state?.archive ? 'The live mandate is off. Its recorded fills are under Execution receipts, each linked to Solana devnet.' : 'The decision journal appears once the live mandate is running.'})); return; }
   const items=(data.entries||[]).filter(e=>journalFilter==='ALL'||e.category===journalFilter).slice(0,18);
   if(!items.length) { list.append(el('li',{class:'empty',text:'No matching events for this mandate.'})); return; }
   for(const ev of items) {
@@ -354,7 +395,7 @@ function renderJournal() {
 
 /* ---------------- top-level render ---------------- */
 function pillFor(s) {
-  if (s.mode === 'setup') return ['setup', 'Setup mode'];
+  if (s.mode === 'setup') return s.archive ? ['setup', 'Recorded run'] : ['setup', 'Paused'];
   const st = s.fuse?.status;
   if (st === 'KILLED') return ['killed', 'Killed'];
   if (st === 'PROPOSED') return ['armed', 'Committed'];
@@ -371,7 +412,7 @@ function render(s) {
   $('#netLabel').textContent = `${s.integrity?.network || 'devnet'} · ${s.integrity?.perpAdapter === 'velocity' ? 'Velocity' : s.integrity?.perpAdapter === 'sim' ? 'SIMULATED venue (devnet)' : s.integrity?.perpAdapter || ''}`;
   $('#curveCaption').textContent = 'Committed exposure curve';
   renderSignal(s.market, s.quote, policy);
-  $('#setup').classList.toggle('hidden', !setup);
+  $('#setup').classList.toggle('hidden', !setup || !token());
   $('#decision').classList.toggle('hidden', setup && !sim);
   if (setup) renderSetup(s); else renderDecision(s);
   if (policy) {
@@ -478,8 +519,9 @@ function applyPresentationMode(s) {
     $('#decisionDetail').textContent = `Synthetic fixture, not a verified venue position. ${$('#decisionDetail').textContent}`;
   } else {
     $('#decisionLabel').textContent = 'Current decision · venue state';
-    $('#receiptsTitle').firstChild.textContent = 'Execution receipts ';
-    $('#proofTitle').firstChild.textContent = 'On-chain proof ';
+    const recorded = s.mode === 'setup' && proof?.archived;
+    $('#receiptsTitle').firstChild.textContent = recorded ? 'Recorded execution receipts ' : 'Execution receipts ';
+    $('#proofTitle').firstChild.textContent = recorded ? `On-chain proof · recorded ${String(proof.archived.savedAt || '').slice(0, 10)} ` : 'On-chain proof ';
   }
 }
 

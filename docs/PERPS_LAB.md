@@ -1,4 +1,4 @@
-# KULT Fuse v1.10.0 · guardrails for AI trading agents
+# Fuse v1.10.0 · guardrails for AI trading agents
 
 **The agent proposes. The mandate decides. Every fill is checked against Solana.**
 
@@ -22,7 +22,7 @@ Kalshi market ──DFlow──► oracle worker ──observation──► Fuse
 - **Accountability metrics:** worker decisions, risk holds/refusals, captured fills, and verified fills. None of these are profitability or trading performance claims.
 - **Kalshi safety:** fixed official hosts, validated ticker from DFlow (not user input), bounded fetch/response size, 30-second cache, and graceful fallback. Market mismatch/divergence is a **warning**, never an alternative oracle.
 - **No new financial authority:** no direct Kalshi trading, Kalshi Perps, FIX, MCP account tools, additional markets, delegated Velocity trading key, or real-money mainnet readiness claims.
-- **Testnet handoff:** See [docs/v1.10_RELEASE.md](docs/v1.10_RELEASE.md) and [docs/DEVNET_DEPLOY_SHORT.md](docs/DEVNET_DEPLOY_SHORT.md).
+- **Testnet handoff:** See [docs/archive/v1.10_RELEASE.md](docs/archive/v1.10_RELEASE.md) and [docs/perps-lab/DEVNET_DEPLOY_SHORT.md](docs/perps-lab/DEVNET_DEPLOY_SHORT.md).
 
 ## What changed in v1.9.1 — judge-facing experience hardening
 
@@ -49,7 +49,7 @@ Kalshi market ──DFlow──► oracle worker ──observation──► Fuse
 - **Agent proposal precheck:** `npm run agent:demo` illustrates bounded agent intents, one allowed and one refused. The authenticated `/api/agent/proposal` endpoint is NOT_EXECUTED; it does not sign or place a trade.
 - **Risk fail-closed:** no increase when venue P&L is unavailable and the owner configured a loss stop; future-timestamped quotes are refused.
 - **Public verification is throttled** without trusting client-supplied IP headers. Node preflight now matches Node >=24 requirement.
-- **No real proof supplied:** the Venue delegated authority is still unbound and the worker retains signing power. See `docs/BOUND_AUTHORITY.md` and `docs/v1.8_RELEASE.md`.
+- **No real proof supplied:** the Venue delegated authority is still unbound and the worker retains signing power. See `docs/perps-lab/BOUND_AUTHORITY.md` and `docs/archive/v1.8_RELEASE.md`.
 
 ## Earlier v1.7 foundations
 
@@ -71,7 +71,7 @@ cp .env.example .env
 npm start                    # http://localhost:8787 — setup mode until configured
 ```
 
-Then work through [docs/DEPLOY_FINAL.md](docs/DEPLOY_FINAL.md): deploy the program, pick a market, fund the venue, go live, record the proof.
+Then work through [docs/perps-lab/DEPLOY_FINAL.md](docs/perps-lab/DEPLOY_FINAL.md): deploy the program, pick a market, fund the venue, go live, record the proof.
 
 | Command | What it does |
 |---|---|
@@ -93,7 +93,7 @@ The worker adds its own gates: stale, wide or thin quotes block increases; band 
 
 ## What this build does not do
 
-The Velocity key is held by the worker, so the worker could trade around Fuse. A Fuse kill is not a venue close; the close is a separate transaction that can fail or slip. The signal observation is submitted by the worker. Binding the venue key to a Fuse PDA, the same delegate pattern Velocity's Vaults program uses, is the next milestone: [docs/BOUND_AUTHORITY.md](docs/BOUND_AUTHORITY.md). The dashboard states this on screen.
+The Velocity key is held by the worker, so the worker could trade around Fuse. A Fuse kill is not a venue close; the close is a separate transaction that can fail or slip. The signal observation is submitted by the worker. Binding the venue key to a Fuse PDA, the same delegate pattern Velocity's Vaults program uses, is the next milestone: [docs/perps-lab/BOUND_AUTHORITY.md](docs/perps-lab/BOUND_AUTHORITY.md). The dashboard states this on screen.
 
 ## Release status
 
@@ -108,4 +108,4 @@ This is source, not proof. It has no compiled program, no generated IDL, no inde
 - `src/http` — API, setup mode, static dashboard in `web/`
 - `scripts`, `tests` — tooling, proof runner, release gate
 
-API: [docs/API.md](docs/API.md) · Threat model: [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) · Integrations: [docs/INTEGRATIONS.md](docs/INTEGRATIONS.md)
+API: [docs/perps-lab/API.md](docs/perps-lab/API.md) · Threat model: [docs/perps-lab/THREAT_MODEL.md](docs/perps-lab/THREAT_MODEL.md) · Integrations: [docs/perps-lab/INTEGRATIONS.md](docs/perps-lab/INTEGRATIONS.md)

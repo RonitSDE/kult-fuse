@@ -61,10 +61,10 @@ test('Verifier refuses PREDICT instruction that targets another market',()=>{
  assert.equal(result.ok,false);
 });
 
-test('v2.0.2: a real PREDICT swap without the KULT Fuse memo is not counted as app traction',()=>{
+test('v2.0.2: a real PREDICT swap without the Fuse memo is not counted as app traction',()=>{
  const opts={signature,wallet,marketPda,expectedMints:{yes:'Y'.repeat(40),no:'N'.repeat(40)}};
  const plain=verifyPredictSwapTx(mockTx({memo:null}),opts);
- assert.equal(plain.ok,false); assert.match(plain.message,/not sent through KULT Fuse/);
+ assert.equal(plain.ok,false); assert.match(plain.message,/not sent through Fuse/);
  assert.equal(verifyPredictSwapTx(mockTx({memo:'someone-else'}),opts).ok,false);
  const tagged=verifyPredictSwapTx(mockTx(),opts);
  assert.equal(tagged.ok,true); assert.equal(tagged.attribution,'SELF_DECLARED_MEMO');

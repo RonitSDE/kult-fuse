@@ -31,3 +31,20 @@ test('fallbackFetch does not retry a client error and returns the last answer wh
   const g = fake({ [A]: 503, [B]: 429 });
   assert.equal((await fallbackFetch([A, B], { fetchImpl: g.fetchImpl })(A, {})).status, 429);
 });
+
+test('Devnet-only failover checks both endpoint identities before forwarding requests', async () => {
+  const { DEVNET_GENESIS } = await import('../src/predict/network.mjs');
+  const calls = [];
+  const urls = ['https://primary.example', 'https://wrong-chain.example', 'https://backup.example'];
+  const guarded = fallbackFetch(urls, { devnetOnly: true, fetchImpl: async (url, options) => {
+    const { method } = JSON.parse(options.body);
+    calls.push([url, method]);
+    if (method === 'getGenesisHash') return Response.json({ result: url === urls[1] ? 'other-chain' : DEVNET_GENESIS });
+    return Response.json({}, { status: url === urls[0] ? 429 : 200 });
+  } });
+  assert.equal((await guarded(urls[0], { body: JSON.stringify({ method: 'getSlot' }) })).status, 200);
+  assert.deepEqual(calls, [
+    [urls[0], 'getGenesisHash'], [urls[0], 'getSlot'], [urls[1], 'getGenesisHash'],
+    [urls[2], 'getGenesisHash'], [urls[2], 'getSlot']
+  ]);
+});

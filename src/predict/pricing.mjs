@@ -37,8 +37,19 @@ export function sellGross({ x, y, lEff }, amountRaw, side, math) {
 }
 
 /** Net mUSDC (raw) the seller receives: the program takes floor(gross·2%) from the curve output. */
+// The program computes in I80F48 fixed point and floors; float64 curve maths lands about 1 ppm
+// above its fills (measured against the real program in tools/lifecycle-sim). Shading quotes by
+// 5 ppm keeps the amount shown at or below what the trade actually pays.
+export const QUOTE_SHADE = 1 - 5e-6;
 export function sellQuote(state, side, amountRaw, math) {
   const grossRaw = Math.floor(sellGross(state, amountRaw, side, math));
   const feeRaw = Math.floor(grossRaw * 200 / 10_000);
-  return { grossRaw, feeRaw, netRaw: grossRaw - feeRaw };
+  return { grossRaw, feeRaw, netRaw: Math.floor((grossRaw - feeRaw) * QUOTE_SHADE) };
+}
+
+/** Buy quote: mUSDC in (raw), 2% fee off the input, SDK curve estimate for the outcome tokens out. */
+export function buyQuote(state, side, amountRaw, math, feeBps = 200) {
+  const feeRaw = Math.floor(amountRaw * feeBps / 10_000);
+  const est = math.estimateSwapOutput(state.x, state.y, state.lEff, amountRaw - feeRaw, side);
+  return { feeRaw, quotedRaw: Math.floor(est.output * QUOTE_SHADE) };
 }

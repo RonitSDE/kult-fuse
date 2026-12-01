@@ -12,8 +12,8 @@ import { i80f48ToNumber, priceFromReserves, estimateSwapOutput, phi, capitalPhi 
 import { SWAP_FEE_BPS } from '@pm-amm/sdk';
 import { normalizeVault, vaultStatus } from '../../../src/predict/vault.mjs';
 import { buildTaggedSwapIxs } from '../../../src/predict/tagged-swap.mjs';
-import { marketState as sharedMarketState, sellQuote } from '../../../src/predict/pricing.mjs';
-import { nextLpExitStep } from '../../../src/predict/lp-exit.mjs';
+import { marketState as sharedMarketState, sellQuote, buyQuote } from '../../../src/predict/pricing.mjs';
+import { runLpExitWith, residualsPending } from '../../../src/predict/lp-exit.mjs';
 import { pinWallet } from '../../../src/predict/pinned-wallet.mjs';
 
 const PROGRAM='GV1FMGHRYBjQLaghE5fnGuYCuCcpdt3GD5xEX3TwN16y';
@@ -24,7 +24,7 @@ if (/mainnet|mainnet-beta/i.test(rpcUrl))throw Error('Live-mainnet RPC is forbid
 const rpcUrls=rpcList(rpcUrl, import.meta.env.VITE_DEVNET_RPC_FALLBACK);
 // Sends go to the primary first and fall back on errors or rate limits; signature
 // subscriptions use the public devnet websocket, which every provider path can reach.
-export const connection=new Connection(rpcUrls[0], connectionConfig(rpcUrls, { timeoutMs: 9000, wsEndpoint: 'wss://api.devnet.solana.com' }));
+export const connection=new Connection(rpcUrls[0], connectionConfig(rpcUrls, { timeoutMs: 9000, devnetOnly: true, wsEndpoint: 'wss://api.devnet.solana.com' }));
 const programId=new PublicKey(PROGRAM), mint=new PublicKey(MINT);
 export { ensureWallet, getWallet, hasLegacyWallet, availableWallets, connectWallet, disconnectWallet, restoreWallet, onWalletChange } from './wallet.js';
 let chainCheck;
@@ -45,10 +45,14 @@ export function nameFromBytes(bytes) {try{return new TextDecoder().decode(Uint8A
 const marketState=(m)=>sharedMarketState(m,{i80f48ToNumber,priceFromReserves});
 function yesPrice(m) {
  if (m.resolved) return null;
- if (num(m.endTs) <= Date.now()/1000) return null;
- const p=marketState(m).price;
- if(!Number.isFinite(p)||p<0||p>1)throw Error('Invalid pm-AMM spot price');
- return Math.min(1,Math.max(0,p));
+ try {
+  const p=marketState(m).price;
+  if(!Number.isFinite(p)||p<0||p>1)throw Error('Invalid pm-AMM spot price');
+  return p;
+ } catch (error) {
+  if (num(m.endTs)<=Date.now()/1000) return null;
+  throw error;
+ }
 }
 export function normalizeEntry(entry,at=Date.now()) {
  const m=entry.account || entry;const pda=entry.publicKey || entry.marketPda;
@@ -74,12 +78,15 @@ export async function fetchMarketList() {
  if(featured.length && requested && !featured.includes(requested))featured.unshift(requested);
  if(featured.length){
    const entries=await Promise.all(featured.slice(0,8).map(async x=> {try {const pda=new PublicKey(x);const account=await readonlyClient.fetchMarket(pda);return account?{publicKey:pda,account}:null;}catch{return null;}}));
-   return entries.filter(Boolean).flatMap(x=>{try{return [normalizeEntry(x)];}catch{return [];}}).filter(m=>!m.resolved && m.endTs>now);
+   // Featured markets stay listed after they close, so players can see final standings and claim.
+   const all=entries.filter(Boolean).flatMap(x=>{try{return [normalizeEntry(x)];}catch{return [];}});
+   const open=m=>!m.resolved&&m.endTs>now;
+   return [...all.filter(open).sort((a,b)=>a.endTs-b.endTs),...all.filter(m=>!open(m)).sort((a,b)=>b.endTs-a.endTs)];
  }
  const list=await fetchProgramEntries('market', 8 + 32 + 8);
  const active=list.map(x=>{try{return normalizeEntry(x);}catch{return null;}}).filter(x=>x && !x.resolved && x.endTs>now).sort((a,b)=>a.endTs-b.endTs).slice(0,24);
  if(requested && !active.some(x=>x.marketPda===requested)){
-   try {const m=await refreshMarket(requested);if(!m.resolved && m.endTs>now)active.unshift(m);}catch{}
+   try {active.unshift(await refreshMarket(requested));}catch{}
  }
  return active;
 }
@@ -100,11 +107,7 @@ export function exactQuote(market,direction,amount) {
  if(market.raw.collateralMint?.toString()!==MINT)throw Error('This market does not use PREDICT devnet mUSDC');
  const raw=Math.round(amount*1e6);
  if(!Number.isSafeInteger(raw)||raw<=0)throw Error('Invalid mUSDC input');
- const state=marketState(market.raw);
- const feeRaw=Math.floor(raw*SWAP_FEE_BPS/10000);
- const netIn=raw-feeRaw;
- const est=estimateSwapOutput(state.x,state.y,state.lEff,netIn,direction==='usdcToYes'?'yes':'no');
- const quotedRaw=Math.floor(est.output);
+ const {feeRaw,quotedRaw}=buyQuote(marketState(market.raw),direction==='usdcToYes'?'yes':'no',raw,{estimateSwapOutput},SWAP_FEE_BPS);
  if(!Number.isSafeInteger(quotedRaw)||quotedRaw<1)throw Error('No safe PREDICT SDK estimate available');
  return {raw,quotedRaw,feeRaw,marketPda:market.marketPda,quoteAtMs:Date.now(),estimate:true};
 }
@@ -283,7 +286,7 @@ export async function readLpExitState(marketPda, vaultPda = null, owner = getWal
   const vault=await readonlyClient.fetchVault(new PublicKey(vaultPda));
   commitClaimable=Boolean(vault?.launched&&vault.market?.toString()===marketPda);
  }
- return {market,state:{resolved:market.resolved,winningSide:market.winningSide,commitClaimable,hasLp:Boolean(lp),
+ return {market,state:{resolved:market.resolved,winningSide:market.winningSide,commitClaimable,hasLp:Boolean(lp),residualsPending:residualsPending(lp,market.raw),
   lpShares:lp?BigInt(lp.shares.toString()):0n,yes:bal.yes,no:bal.no},
   deposited:lp?num(lp.collateralDeposited)/1e6:0};
 }
@@ -302,28 +305,18 @@ export async function runLpExit(marketPda, { vaultPda = null, owner = null, onSt
  const pinned=pinWallet(active,getWallet);
  const client=PmAmmClient.fromProvider(new AnchorProvider(connection,pinned,{commitment:'confirmed',preflightCommitment:'confirmed'}),programId,mint);
  const pda=new PublicKey(marketPda);
- const attempted=new Set(),completed=[];
- for(let i=0;i<6;i++){
-  pinned.assertActive();
-  const {state}=await readLpExitState(marketPda,vaultPda,pinned.publicKey);
-  pinned.assertActive();
-  const next=nextLpExitStep(state,attempted);
-  if(!next)return {completed,state};
-  attempted.add(next.step);
-  try{
-   const signature=
-    next.step==='claimCommitter'?await client.send.claimCommitter(new PublicKey(vaultPda),pda):
-    next.step==='withdrawLiquidity'?await client.send.withdrawLiquidity(pda,sdk.bn(state.lpShares)):
-    next.step==='redeemPair'?await client.send.redeemPair(pda,next.amountRaw):
-    next.step==='claimLpResiduals'?await client.send.claimLpResiduals(pda):
-    await client.send.claimWinnings(pda);
-   const done={step:next.step,signature,amountRaw:next.amountRaw||0};
-   completed.push(done);
-   onStep?.(done);
-  }catch(e){
-   if(next.step==='claimLpResiduals'&&sdk.mapAnchorError(e)?.name==='NoResidualsToClaim')continue;
-   e.completed=completed;e.failedStep=next.step;e.wallet=pinned.publicKey.toBase58();throw e;
-  }
- }
- return {completed};
+ try{
+  return await runLpExitWith({
+   assertActive:()=>pinned.assertActive(),
+   readState:async()=>(await readLpExitState(marketPda,vaultPda,pinned.publicKey)).state,
+   isNothingToClaim:e=>sdk.mapAnchorError(e)?.name==='NoResidualsToClaim',
+   onStep,
+   execute:(next,state)=>
+    next.step==='claimCommitter'?client.send.claimCommitter(new PublicKey(vaultPda),pda):
+    next.step==='withdrawLiquidity'?client.send.withdrawLiquidity(pda,sdk.bn(state.lpShares)):
+    next.step==='redeemPair'?client.send.redeemPair(pda,next.amountRaw):
+    next.step==='claimLpResiduals'?client.send.claimLpResiduals(pda):
+    client.send.claimWinnings(pda)
+  });
+ }catch(e){if(e&&typeof e==='object')e.wallet=pinned.publicKey.toBase58();throw e;}
 }

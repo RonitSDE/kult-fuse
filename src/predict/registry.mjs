@@ -2,6 +2,7 @@ import { rpcList, connectionConfig } from './rpc-fallback.mjs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { statsFromReceipts, verifyPredictSwapTx } from './proof.mjs';
+import { positionsFromReceipts } from './leaderboard.mjs';
 import { createTradeAttestation, isBase58, normalizeTradeIntent } from './attestation.mjs';
 import { assertDevnet } from './network.mjs';
 import { PROGRAM_ID, DEVNET_MUSDC, RPC_DEFAULT } from './policy.mjs';
@@ -155,7 +156,11 @@ export function createPredictRegistry({
     return summary;
   }
 
-  return { stats, record, receipt, sweep, pendingCount: async () => (await loadPending()).size };
+  // Standings are only meaningful for finalized, attested receipts; the unscored (non-finalized)
+  // mode returns none rather than ranking unverified activity.
+  const standings = async (marketPda) => finalizedOnly && isBase58(marketPda, 32)
+    ? positionsFromReceipts(await read(), marketPda).slice(0, 500) : [];
+  return { stats, record, receipt, sweep, standings, pendingCount: async () => (await loadPending()).size };
 }
 
 export async function createDefaultPredictRegistry(env = process.env) {
@@ -163,7 +168,7 @@ export async function createDefaultPredictRegistry(env = process.env) {
   const attestation = createTradeAttestation(env.PREDICT_ATTESTATION_KEY);
   const { Connection, PublicKey } = await import('@solana/web3.js');
   const urls = rpcList(env.PREDICT_DEVNET_RPC || RPC_DEFAULT, env.PREDICT_DEVNET_RPC_FALLBACK, env.SOLANA_RPC_FALLBACK_URL);
-  const connection = new Connection(urls[0], connectionConfig(urls, { timeoutMs: 6500 }));
+  const connection = new Connection(urls[0], connectionConfig(urls, { timeoutMs: 6500, devnetOnly: true }));
   const program = new PublicKey(PROGRAM_ID);
   const storePath = env.PREDICT_RECEIPTS_FILE || path.join(env.DATA_DIR || './.data', 'predict-receipts.json');
   let verifiedUntil = 0;

@@ -1,0 +1,16 @@
+{
+  "events": [
+    {
+      "slug": "sol-above-200-sunday",
+      "title": "Will SOL close above $200 at 00:00 UTC on Sunday?",
+      "host": "Your community",
+      "hostUrl": "https://discord.gg/your-invite",
+      "rule": "Resolves YES if the Pyth SOL/USD price published at 00:00:00 UTC on the close date is above $200.00, and NO otherwise. The market creator resolves on PREDICT within an hour of the close and posts the price screenshot in the host channel.",
+      "resultSource": { "label": "Pyth SOL/USD", "url": "https://www.pyth.network/price-feeds/crypto-sol-usd" },
+      "vaultPda": "REPLACE_WITH_VAULT_PDA",
+      "marketPda": "REPLACE_WITH_MARKET_PDA_AFTER_LAUNCH",
+      "closesAt": "2026-12-07T00:00:00Z",
+      "nextEventSlug": null
+    }
+  ]
+}

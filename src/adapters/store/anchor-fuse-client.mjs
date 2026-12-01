@@ -14,7 +14,7 @@ function bytes16FromText(text) { return bytes32FromText(text).slice(0,16); }
 function hex32(hex) { const b=Buffer.from(hex,'hex'); if(b.length!==32) throw new Error('expected 32-byte hex'); return [...b]; }
 
 /**
- * Thin Anchor client for the KULT Fuse program. It intentionally does not own business logic.
+ * Thin Anchor client for the Fuse program. It intentionally does not own business logic.
  * The worker computes targets; the program commits authorization, bounds and receipts.
  */
 export class AnchorFuseClient {

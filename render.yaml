@@ -4,8 +4,11 @@
 # Free instances also sleep, which stops the live worker.
 services:
   - type: web
-    name: kult-fuse
+    name: fuse
     runtime: node
+    # Jupiter's Prediction API blocks US and South Korean IPs. Render's default region is in the US,
+    # so pin an EU region (also the closest Render region to the team in Dubai).
+    region: frankfurt
     plan: starter
     buildCommand: npm ci && npm --prefix apps/predict ci --no-audit --no-fund && npm --prefix apps/predict run check && npm --prefix apps/predict run build
     startCommand: npm start
@@ -29,16 +32,18 @@ services:
         value: /var/data/predict-proofs.json
       - key: PREDICT_DEVNET_RPC
         sync: false
+      - key: PREDICT_DEVNET_RPC_FALLBACK
+        sync: false
       - key: VITE_DEVNET_RPC
+        sync: false
+      - key: VITE_DEVNET_RPC_FALLBACK
         sync: false
       - key: VITE_FEATURED_MARKETS
         sync: false
       - key: VITE_FEATURED_VAULTS
         sync: false
-      - key: EVENT_SOURCE
-        value: dflow
-      - key: PERP_ADAPTER
-        value: velocity
+      - key: PERP_ADAPTER   # devnet: Velocity's devnet oracle is frozen; sim fills at Velocity's mainnet oracle price, labelled SIMULATED
+        value: sim
       - key: VELOCITY_ENV
         value: devnet
       - key: SOLANA_CLUSTER
@@ -52,7 +57,7 @@ services:
       - key: POLICY_FILE
         value: ./policy.example.json
       - key: BUILD_TAG
-        value: fuse-v2.1.1-predict
+        value: fuse-v2.4.0-predict
       - key: AUTO_WORKER
         value: "0"
       - key: FUSE_ADMIN_TOKEN

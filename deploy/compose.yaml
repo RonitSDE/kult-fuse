@@ -5,6 +5,7 @@ services:
       dockerfile: deploy/Dockerfile
       args:
         VITE_DEVNET_RPC: ${VITE_DEVNET_RPC:-https://api.devnet.solana.com}
+        VITE_DEVNET_RPC_FALLBACK: ${VITE_DEVNET_RPC_FALLBACK:-}
         VITE_FEATURED_MARKETS: ${VITE_FEATURED_MARKETS:-}
         VITE_FEATURED_VAULTS: ${VITE_FEATURED_VAULTS:-}
     ports:

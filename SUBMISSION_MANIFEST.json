@@ -1,6 +1,6 @@
 {
-  "name": "KULT Fuse \u2014 PREDICT Prediction Arena",
-  "version": "2.1.4",
+  "name": "Fuse \u2014 PREDICT Prediction Arena",
+  "version": "2.4.1",
   "status": "DEVNET_RELEASE_CANDIDATE_LIVE_PROOF_PENDING",
   "primaryProtocol": "PREDICT pm-AMM",
   "chain": "solana-devnet",
@@ -25,9 +25,17 @@
     "live Devnet lifecycle pending"
   ],
   "legacyPerps": "Separate /perps/ legacy research product; Velocity fills not validated and are not PREDICT traction",
-  "proofSource": "Finalized Solana Devnet direct PREDICT buy, Fuse API attestation and verified mUSDC and outcome balance deltas.",
+  "proofSource": "Finalized Solana Devnet direct PREDICT buy or sell, Fuse API attestation and verified mUSDC and outcome balance deltas.",
   "lifecycleProof": null,
   "attribution": "FUSE_API_ATTESTED",
   "finalizedSwaps": 0,
-  "verifiedTradingAddresses": 0
+  "verifiedTradingAddresses": 0,
+  "lifecycleSimulation": {
+    "tool": "tools/lifecycle-sim",
+    "result": "docs/LIFECYCLE_SIMULATION.md",
+    "checks": 36,
+    "passed": 36,
+    "environment": "Pinned PREDICT program compiled natively in solana-program-test with SPL Token, ATA and Memo; includes the shared submission verifier. Live Devnet evidence is recorded separately in lifecycleProof."
+  },
+  "standingsEndpoint": "/api/predict/standings?market=<market address>"
 }

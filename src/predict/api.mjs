@@ -1,13 +1,20 @@
 import { readFile, stat } from 'node:fs/promises';
 import { createDefaultPredictRegistry, predictPublicConfig } from './registry.mjs';
 import { isBase58 } from './attestation.mjs';
-import { createVerifyLimiter } from '../http/verify-limiter.mjs';
+import { createEventStore } from './events.mjs';
+import { createVerifyLimiter, createClientLimiter, clientKey } from '../http/verify-limiter.mjs';
 
 const MAX_BODY = 2048;
 // Several traders can review and verify at once. Attestation is pure HMAC work (no RPC), so it
 // gets the larger allowance; it is the call that blocks a trade when refused.
 const verifyLimiter = createVerifyLimiter({ maxPerMinute: 600, maxConcurrent: 6 });
 const attestLimiter = createVerifyLimiter({ maxPerMinute: 600, maxConcurrent: 16 });
+// Per-client caps sit under the global ones. A venue on one shared IP still fits: 240 calls a minute
+// covers dozens of people trading, and the reads (stats, standings) have their own cap.
+const clientWrites = createClientLimiter({ maxPerMinute: Number(process.env.PREDICT_CLIENT_WRITES_PER_MIN || 240) });
+const clientReads = createClientLimiter({ maxPerMinute: Number(process.env.PREDICT_CLIENT_READS_PER_MIN || 600) });
+const standingsCache = new Map(); // marketPda -> { at, body }
+const eventStore = createEventStore();
 let registryPromise;
 
 function respond(res, status, body) {
@@ -40,6 +47,11 @@ export async function handlePredictApi(req, res, url) {
   const verify = req.method === 'POST' && route === '/api/predict/verify';
   const attest = req.method === 'POST' && route === '/api/predict/attest';
   const limiter = verify ? verifyLimiter : attest ? attestLimiter : null;
+  if (!(limiter ? clientWrites : clientReads).allow(clientKey(req))) {
+    res.setHeader('retry-after', '10');
+    respond(res, 429, { error: 'Too many requests from this connection. Retry shortly.' });
+    return true;
+  }
   if (limiter && !limiter.acquire()) {
     res.setHeader('retry-after', '5');
     respond(res, 429, { error: 'Verifier busy. Retry shortly.' });
@@ -50,6 +62,21 @@ export async function handlePredictApi(req, res, url) {
     if (limiter) {
       try { body = await readBody(req); }
       catch { respond(res, 400, { error: 'Invalid JSON request' }); return true; }
+    }
+    // Events are host configuration, not chain reads: served before any RPC work.
+    if (req.method === 'GET' && route === '/api/predict/events') {
+      respond(res, 200, { events: await eventStore.list() });
+      return true;
+    }
+    if (req.method === 'GET' && route === '/api/predict/event') {
+      const slug = url.searchParams.get('slug') ?? '';
+      const event = /^[a-z0-9-]{3,48}$/.test(slug) ? await eventStore.get(slug) : null;
+      respond(res, event ? 200 : 404, event ? { event } : { error: 'Event not found' });
+      return true;
+    }
+    if (req.method === 'GET' && route === '/api/predict/standings' && !isBase58(url.searchParams.get('market') ?? '', 32)) {
+      respond(res, 400, { error: 'Expected ?market=<market address>' });
+      return true;
     }
     registryPromise ??= createDefaultPredictRegistry().catch(error => {
       registryPromise = null;
@@ -69,6 +96,19 @@ export async function handlePredictApi(req, res, url) {
         proof.programId === predictPublicConfig.programId && predictPublicConfig.buildSha &&
         proof.buildSha === predictPublicConfig.buildSha;
       respond(res, current ? 200 : 404, current ? proof : { error: 'Lifecycle proof pending' });
+    } else if (req.method === 'GET' && route === '/api/predict/standings') {
+      const marketPda = url.searchParams.get('market') ?? '';
+      {
+        // Short cache: standings change only when a swap finalizes, and the receipts file is read whole.
+        let hit = standingsCache.get(marketPda);
+        if (!hit || Date.now() - hit.at > 3000) {
+          hit = { at: Date.now(), body: { marketPda, network: 'devnet', unit: 'mUSDC', basis: 'FINALIZED_FUSE_ATTESTED_SWAPS',
+            positions: await registry.standings(marketPda) } };
+          if (standingsCache.size > 200) standingsCache.clear();
+          standingsCache.set(marketPda, hit);
+        }
+        respond(res, 200, hit.body);
+      }
     } else if (req.method === 'GET' && route.startsWith('/api/predict/receipts/')) {
       const signature = route.slice('/api/predict/receipts/'.length);
       const receipt = isBase58(signature, 64) && await registry.receipt(signature);

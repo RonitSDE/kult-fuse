@@ -589,29 +589,29 @@ body[data-presentation] .decision::before { background: var(--signal); }
   .btn.primary::after { display: none; }
 }
 
-/* ---------- dark theme (follows the OS) ---------- */
-@media (prefers-color-scheme: dark) {
+/* ---------- dark theme: always on, matched to the arena ---------- */
+@media all {
   :root {
     color-scheme: dark;
-    --ground: #0e1114;
-    --ground-2: #13171b;
-    --panel: #161a1f;
-    --panel-2: #1c2127;
-    --ink: #e8ebee;
-    --ink-2: #aab3bc;
-    --ink-3: #7c8792;
-    --rule: #2c333b;
-    --rule-soft: #232930;
-    --chip: #232930;
-    --signal: #7d97ff;
-    --signal-ink: #a9baff;
-    --signal-soft: #1d2647;
-    --actual: #3cc6a5;
-    --kill: #f0675b;
+    --ground: #0b1013;
+    --ground-2: #0f1619;
+    --panel: #131d20;
+    --panel-2: #182125;
+    --ink: #e9f0e9;
+    --ink-2: #b5c7b8;
+    --ink-3: #8ea295;
+    --rule: #253531;
+    --rule-soft: #1d2925;
+    --chip: #1d2925;
+    --signal: #baff66;
+    --signal-ink: #d6ff9e;
+    --signal-soft: #1b2911;
+    --actual: #5fd3b8;
+    --kill: #ff8a7a;
     --kill-soft: #3a1c1a;
-    --armed: #e2a63a;
+    --armed: #e8b04a;
     --armed-soft: #33280f;
-    --shadow-tint: 220 40% 2%;
+    --shadow-tint: 160 30% 2%;
   }
   body::before { mix-blend-mode: screen; opacity: .18; }
   .btn { background: var(--ink); color: var(--ground); border-color: var(--ink); }
@@ -642,3 +642,17 @@ body[data-presentation] .decision::before { background: var(--signal); }
   .reveal { opacity: 1; transform: none; }
   .brand-pulse, .pill[data-tone="live"]::before { animation: none; }
 }
+
+/* ---------- arena header ---------- */
+.brand { gap: 12px; color: var(--ink); }
+.brand-tile { width: 34px; height: 34px; border-radius: 9px; background: var(--signal); display: inline-grid; place-items: center; }
+.brand-tile svg { width: 22px; height: 22px; fill: none; stroke: #0b1013; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.brand-word { font-weight: 850; letter-spacing: -.02em; font-size: 21px; }
+.brand-slash { color: var(--signal); margin: 0 2px; }
+.lab-nav { display: flex; gap: 22px; font-size: 14px; }
+.lab-nav a { color: var(--ink-2); text-decoration: none; }
+.lab-nav a:hover { color: var(--ink); }
+.lab-nav a[aria-current="page"] { color: var(--signal); }
+.top { flex-wrap: wrap; }
+.intro-boundary a { color: var(--signal); }
+@media (max-width: 760px) { .lab-nav { order: 3; width: 100%; gap: 18px; } }

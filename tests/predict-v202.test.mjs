@@ -77,5 +77,5 @@ test('v2.1.3: exact sell inverts a buy on the pm-AMM curve, and matches the SDK 
   assert.ok(Math.abs(sellGross({ x, y, lEff: L }, 5e6, 'no', m) - sellGross(mirror, 5e6, 'yes', m)) < 1e-3, 'NO mirrors YES');
   const q = sellQuote({ x, y, lEff: L }, 'yes', 5e6, m);
   assert.equal(q.feeRaw, Math.floor(q.grossRaw * 0.02));
-  assert.equal(q.netRaw + q.feeRaw, q.grossRaw);
+  assert.ok(q.netRaw <= q.grossRaw - q.feeRaw && q.netRaw >= Math.floor((q.grossRaw - q.feeRaw) * (1 - 1e-5)), 'net is shaded 5 ppm below gross − fee');
 });

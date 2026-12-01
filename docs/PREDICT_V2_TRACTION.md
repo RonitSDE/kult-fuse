@@ -1,4 +1,4 @@
-# KULT Fuse Devnet pilot
+# Fuse Devnet pilot
 
 Invite participants to one featured Commitment Vault with a clear question and a published resolution source. Share its direct link. Ask participants to return after launch, trade the side they actually expect to win and follow the result through claims.
 

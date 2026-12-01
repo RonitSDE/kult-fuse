@@ -117,6 +117,7 @@ export class Runtime {
       this.setupError = error.message;
       this.setupSince = this.setupSince || Date.now();
       try { await this.loadSignal(); } catch (e) { this.signalError = e.message; }
+      this.archive = await this.archivedRun();
     }
     return this;
   }
@@ -137,7 +138,10 @@ export class Runtime {
       policy,
       policyHash: policy ? policyHash(policy) : null,
       preview: { permittedUsd: permittedNow, note: 'What the committed curve would permit at this quote. Nothing is executed in setup mode.' },
-      setup: { error: this.setupError || null, signalError: this.signalError || null, since: this.setupSince, checklist: setupChecklist(this.env) }
+      setup: { error: this.setupError || null, signalError: this.signalError || null, since: this.setupSince, checklist: setupChecklist(this.env) },
+      archive: this.archive ? { savedAt: this.archive.savedAt, market: this.archive.market,
+        checks: (this.archive.verification?.checks || []).length, passed: (this.archive.verification?.checks || []).filter((c) => c.ok).length } : null,
+      receipts: this.archive?.verifiedRun?.receipts || []
     };
   }
 
@@ -153,7 +157,7 @@ export class Runtime {
     if (kind === 'jupiter') {
       const src = new JupiterEventSource({ marketId: this.env.JUPITER_MARKET_ID, eventId: this.env.JUPITER_EVENT_ID, apiKey: this.env.JUPITER_API_KEY, maxIdleSec: this.env.JUPITER_MAX_BOOK_IDLE_SEC });
       const init = src.init.bind(src);
-      src.init = async () => { const i = await init(); return { kind, id: i.marketId, ticker: i.marketId, question: i.question, outcome: 'YES', url: i.url, endDateMs: i.endDateMs, rules: i.rules }; };
+      src.init = async () => { const i = await init(); return { kind, id: i.marketId, ticker: i.marketId, question: i.question, outcome: 'YES', url: i.url, endDateMs: i.endDateMs, rules: i.rules, provider: i.provider || null }; };
       return src;
     }
     if (kind === 'kalshi') {
@@ -275,6 +279,7 @@ export class Runtime {
     const txs = proofTransactions({ chain: this.chain, fuse: this.engine?.fuse, receipts: live });
     if (live.some((r) => r.txSignature)) {
       const v = await this.verify();
+      this.lastVerification = v;
       if (v.status === 'VERIFIED') return { source: 'live', residualUsd: Number(this.engine.fuse.filledExposureUsd || 0), transactions: txs, receipts: live };
     }
     return null;
@@ -324,7 +329,7 @@ export class Runtime {
     const authority = market?.kind === 'jupiter' ? 'JUPITER_SOLANA' : market?.kind === 'kalshi' ? 'KALSHI_DIRECT' : market?.kind === 'polymarket' ? 'POLYMARKET' : 'DFLOW_ONLY';
     const venue = this.venueKind() === 'sim' ? 'SIMULATED_DEVNET_SOL_PERP' : `${this.venueKind().toUpperCase()}_SOL_PERP`;
     return { signalAuthority: authority, venue,
-      signal: { kind: market?.kind || null, market: market?.ticker || market?.id || null, quote: this.quoteView()?.probability ?? null,
+      signal: { kind: market?.kind || null, market: market?.ticker || market?.id || null, provider: market?.provider || null, endDateMs: market?.endDateMs || null, quote: this.quoteView()?.probability ?? null,
         quoteAgeSec: this.quoteView()?.ageSec ?? null, usable: Boolean(this.quoteView()?.quality) },
       kalshi:context, disclaimer:'Reference only. No Kalshi account access, order entry or extra trading authorization.' };
   }
@@ -393,8 +398,35 @@ export class Runtime {
     };
   }
 
+  // The last run that passed the verifier against the chain is kept on the data disk, so its
+  // evidence outlives the signal market closing, a restart into setup mode or a new mandate.
+  async archiveVerifiedRun(body, verification) {
+    const key = JSON.stringify([body.fuseAccount?.value, ...Object.values(body.transactions || {}).map((t) => t?.value)]);
+    if (this.archivedKey === key) return;
+    const archive = {
+      savedAt: new Date().toISOString(),
+      market: this.market ? { kind: this.market.kind || null, id: this.market.id || null, ticker: this.market.ticker || null, question: this.market.question || null, provider: this.market.provider || null, endDateMs: this.market.endDateMs || null } : null,
+      policyHash: this.engine?.fuse?.policyHash || null,
+      program: body.program, fuseAccount: body.fuseAccount, transactions: body.transactions, verifiedRun: body.verifiedRun,
+      verification: verification ? { status: verification.status, summary: verification.summary, checks: verification.checks, fills: verification.fills } : null
+    };
+    await this.store.write('verified-run', archive);
+    this.archivedKey = key;
+    this.archive = archive;
+  }
+
+  async archivedRun() {
+    try { await this.store.init(); return await this.store.read('verified-run', null); } catch { return null; }
+  }
+
   async proof() {
-    if (!this.live) return { integrity: this.integrity(), program: { value: this.env.FUSE_PROGRAM_ID || null, url: null }, fuseAccount: { value: null, url: null }, transactions: {}, verifiedRun: null };
+    if (!this.live) {
+      const a = this.archive || await this.archivedRun();
+      if (a) return { integrity: this.integrity(), archived: { savedAt: a.savedAt, market: a.market, policyHash: a.policyHash },
+        program: a.program, fuseAccount: a.fuseAccount, transactions: a.transactions || {},
+        verifiedRun: a.verifiedRun ? { ...a.verifiedRun, source: 'archive' } : null };
+      return { integrity: this.integrity(), program: { value: this.env.FUSE_PROGRAM_ID || null, url: null }, fuseAccount: { value: null, url: null }, transactions: {}, verifiedRun: null };
+    }
     const cluster = this.env.SOLANA_CLUSTER || 'devnet';
     const suffix = cluster === 'mainnet-beta' ? '' : `?cluster=${encodeURIComponent(cluster)}`;
     const base = this.env.SOLSCAN_BASE_URL || 'https://solscan.io';
@@ -404,7 +436,7 @@ export class Runtime {
       const clusterOverride = venue ? this.receipts.find((r) => r.txSignature === value)?.venueCluster : null;
       return { value: value || null, url: link('tx', value, clusterOverride) };
     };
-    return {
+    const body = {
       integrity: this.integrity(),
       program: { value: this.env.FUSE_PROGRAM_ID || null, url: link('account', this.env.FUSE_PROGRAM_ID) },
       fuseAccount: { value: this.activeFusePda(), url: link('account', this.activeFusePda()) },
@@ -419,6 +451,8 @@ export class Runtime {
       },
       verifiedRun: await this.verifiedRunPayload()
     };
+    if (body.verifiedRun) await this.archiveVerifiedRun(body, this.lastVerification).catch(() => {});
+    return body;
   }
 
   async recordDecision(action, operation) {
@@ -463,5 +497,14 @@ export class Runtime {
   async kill() { return this.runExclusive(() => this.recordDecision('kill', () => this.engine.kill())); }
   async settle() { return this.runExclusive(() => this.engine.settle()); }
   async newMandate() { return this.runExclusive(() => this.createMandate()); }
-  async verify() { return verifyExecution({ fuse: this.engine.snapshot(), receipts: this.receipts, chain: this.chainReader() }); }
+  async verify() {
+    if (!this.live) {
+      // Not live: report the recorded verification of the last run, clearly labelled as such.
+      const a = this.archive || await this.archivedRun();
+      if (!a?.verification) return { ok: false, status: 'NOT_LIVE', summary: 'No live mandate and no recorded verified run yet', checks: [], fills: [] };
+      return { ...a.verification, ok: a.verification.status === 'VERIFIED', archived: true, verifiedAt: a.savedAt,
+        summary: `Recorded run, verified against Solana devnet on ${a.savedAt.slice(0, 10)}: ${a.verification.summary}` };
+    }
+    return verifyExecution({ fuse: this.engine.snapshot(), receipts: this.receipts, chain: this.chainReader() });
+  }
 }

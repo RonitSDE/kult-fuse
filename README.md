@@ -1,19 +1,22 @@
-# KULT Fuse — PREDICT Prediction Arena
+# Fuse — the prediction arena on Solana
 
-**A community funds a prediction market together, takes opposite views on it, and can check every step on Solana, from the opening price to the payout.**
+**Make the call. Climb the ranks. Prove it onchain.** A community funds a PREDICT market, players trade YES or NO with limits they set, and live standings show who called it best. Every counted trade is a finalized Solana transaction.
 
 Built on the [$PREDICT pm-AMM](https://predict-pm-amm.dev/) on Solana devnet. All collateral is test mUSDC.
 
-- Live app: `<public URL>`
-- Demo video: `<link>`
-- Live scoreboard: `<public URL>/api/predict/stats`
+**v2.4.0 devnet release candidate.** The hosted arena, live lifecycle receipts and participant activity are pending. Follow the [deployment and submission handoff](docs/PREDICT_V2_WINNING_HANDOFF.md).
+
+## Hosted events: one link from "I saw this" to a finalized trade
+
+Any community, creator or tournament can run a prediction event on Fuse. The host adds the event to `events.json` (question, exact resolution rule, official result source, close time, and its PREDICT vault and market) and shares `/?event=<slug>` or the QR code it shows. A spectator on a phone sees the live odds, the opening odds the community set, the rule and the result source, then goes **get free test funds → make a call → see the finalized receipt** without hunting around. The event's leaders update as calls finalize; after the close the page switches to results and claims. A **Next event** link carries players into the following round, and how many come back is the metric that matters.
 
 ## How it works
 
 1. **Fund.** Participants commit mUSDC to a PREDICT Commitment Vault. Committers become the market's liquidity providers; a commitment is not a YES/NO position.
 2. **Launch.** Once the vault reaches its target, anyone can launch it. PREDICT opens the pm-AMM market at the price the committers set.
 3. **Trade.** Traders buy YES or NO, and can sell back to the pool any time before expiry, with a test wallet saved in their browser, or with Phantom, Solflare or Backpack. Fuse session limits (one market, a one-hour budget, a slippage cap) are checked before each trade, and PREDICT enforces the signed minimum output on-chain.
-4. **Exit or claim.** Liquidity providers can withdraw before resolution (matched YES+NO pairs are redeemed to mUSDC straight away). After the creator resolves the market on-chain, winners claim and LPs claim their pool payout from the same page.
+4. **Climb the ranks.** Each market's standings rank wallets by result: mUSDC from sells, minus mUSDC spent on buys, plus what their tokens are worth (live YES price while open; 1 mUSDC per winning token once resolved). Only finalized, Fuse-attested trades count.
+5. **Exit or claim.** Liquidity providers can withdraw before resolution (matched YES+NO pairs are redeemed to mUSDC straight away). After the creator resolves the market on-chain, winners claim and LPs claim their pool payout, from the market or from the vault view. Featured markets stay listed after they close, so standings and claims stay reachable.
 
 ## Why the pm-AMM
 
@@ -26,9 +29,13 @@ The scoreboard counts only **finalized** devnet PREDICT buys and sells that:
 - carry a short-lived Fuse attestation bound to the wallet, market, blockhash, side, action (buy or sell), amount and minimum output;
 - contain exactly one PREDICT swap between mUSDC and an outcome token, with token movements matching the attested amount to the unit (mUSDC spent on a buy, outcome tokens sold on a sell). YES↔NO swaps are not counted.
 
-The submission checker verifies the YES and NO buys plus one separately verified sell on the featured market.
+The submission checker verifies vault creation, commitments, launch, finalized YES and NO buys, a sell, resolution and a trader claim on the featured market. Include the optional committer payout to show both roles through settlement.
 
 Swaps reported before finality are finalized by the server in the background, so a trade counts even if the tab closed. Trades made outside this app don't count.
+
+## Tested against the real program
+
+`tools/lifecycle-sim` runs the PREDICT program natively inside the Solana runtime (`solana-program-test`, with the real SPL Token, ATA and Memo programs). It drives the whole flow through Fuse's own code: the SDK client's `send.*` calls, the tagged swap builder, the server's attestation, verifier and receipt store, the exact quotes, the LP-exit loop and the standings. See [tools/lifecycle-sim/README.md](tools/lifecycle-sim/README.md).
 
 ## Run it
 
@@ -48,16 +55,19 @@ Deploy with `render.yaml` or `deploy/Dockerfile`; [docs/PREDICT_V2_WINNING_HANDO
 
 - PREDICT markets resolve manually by their creator; there is no oracle.
 - PREDICT has upgrade authority and no third-party audit.
-- Fuse session limits are enforced in the browser; PREDICT enforces the minimum output on-chain.
+- Fuse session limits are enforced in the browser and rechecked after the wallet popup, before broadcast; PREDICT enforces the minimum output on-chain.
+- Standings rank wallets, not people. One person can trade from several wallets; final standings depend only on each wallet's own trades and the onchain result.
 - Devnet test funds only.
 
-## Also in this repo
+## Act two: a prediction market steers a perp
 
-`/perps/` is a separate research lab: a prediction-market-conditioned SOL-PERP mandate. It is not PREDICT traction. See [docs/PERPS_LAB.md](docs/PERPS_LAB.md).
+`/perps/` puts a prediction market's probability in charge of a SOL-PERP position, inside limits a Solana program enforces. It is a separate lab and is not counted as PREDICT traction. See [docs/PERPS_LAB.md](docs/PERPS_LAB.md).
 
 - **Signal:** a Solana-settled prediction market read from [Jupiter Prediction Markets](https://developers.jup.ag/docs/prediction) (`EVENT_SOURCE=jupiter`).
 - **Policy:** the Fuse program on Solana commits the probability → exposure curve, a $30 hard cap, a kill line and an expiry, and rejects any target off the curve.
 - **Execution:** Velocity on mainnet (`PERP_ADAPTER=velocity`). On devnet, a **simulated** venue (`PERP_ADAPTER=sim`); see the note below.
+- **Evidence that lasts:** the last run that passes the verifier is recorded on the data disk. If the signal market closes or the server restarts, `/perps/` keeps showing that run, labelled as recorded.
+- **Quote gates:** `policy.example.json` accepts up to a 15% spread and $5 of top-of-book depth, set for Jupiter's thin books in this run. Tighten both before any real money.
 
 ### Verified devnet run
 

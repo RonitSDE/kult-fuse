@@ -1,4 +1,4 @@
-// A PREDICT swap with a signed KULT Fuse memo in the same transaction.
+// A PREDICT swap with a signed Fuse memo in the same transaction.
 //
 // Same instructions as @pm-amm/sdk `send.swap` (compute budget, idempotent ATAs for the swapper's
 // YES/NO/collateral accounts and the DAO + creator fee accounts, then `ix.swap`), plus one SPL Memo

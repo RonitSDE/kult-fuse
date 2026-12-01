@@ -11,7 +11,7 @@ const root = path.resolve(__dirname, '../..');
 const webRoot = path.join(root, 'web');
 const predictWebRoot = path.join(root,'apps/predict/dist');
 const port = Number(process.env.PORT || 8787);
-const VERSION = '2.1.4';
+const VERSION = '2.4.1';
 const runtime = await new Runtime(process.env).start();
 if (!runtime.live) console.warn(`setup mode: ${runtime.setupError}`);
 
@@ -48,7 +48,7 @@ async function readSmallJson(req, maxBytes = 4096) {
 async function api(req, res, url) {
   try {
     if (req.method === 'POST' && !PUBLIC_POSTS.has(url.pathname) && !authorized(req)) return json(res, 401, { error: 'operator token required' });
-    if (!runtime.live && !['/api/state', '/api/proof', '/api/auth', '/api/agent/check'].includes(url.pathname)) {
+    if (!runtime.live && !['/api/state', '/api/proof', '/api/auth', '/api/agent/check', '/api/verify'].includes(url.pathname)) {
       return json(res, 503, { error: 'Fuse is in setup mode: nothing can execute until the live runtime starts', setup: runtime.setupError });
     }
     if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, await runtime.getState());
@@ -80,7 +80,10 @@ async function api(req, res, url) {
     }
     return json(res, 404, { error: 'not found' });
   } catch (error) {
-    return json(res, 400, { error: error.message });
+    // Operator routes may surface their own validation messages; anything unexpected stays generic.
+    const safe = error?.expose || /^(Invalid|Missing|Expected|request body too large|Unexpected token)/.test(error?.message ?? '');
+    if (!safe) console.error('api error:', error);
+    return json(res, 400, { error: safe ? error.message : 'Request could not be processed' });
   }
 }
 
@@ -95,12 +98,18 @@ for(const raw of [process.env.VITE_DEVNET_RPC, process.env.VITE_DEVNET_RPC_FALLB
 }
 // web3.js confirms transactions over a websocket to the same RPC host, so allow wss:// for each RPC.
 const predictWsOrigins = [...predictConnectOrigins].filter((o) => !o.includes('pm-amm-devnet.vercel.app')).map((o) => o.replace(/^https:/, 'wss:'));
-const predictCsp = `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self' ${[...predictConnectOrigins, ...predictWsOrigins].join(' ')}`;
-const perpsCsp = "default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'";
+const lockdown = "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+const predictCsp = `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self' ${[...predictConnectOrigins, ...predictWsOrigins].join(' ')}; ${lockdown}`;
+const perpsCsp = `default-src 'self'; style-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'self'; ${lockdown}`;
 const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000, connectionsCheckingInterval: 3000 }, async (req, res) => {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('x-frame-options', 'DENY');
   res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('strict-transport-security', 'max-age=31536000; includeSubDomains'); // ignored over plain http
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
+  // allow-popups: some wallets complete approval in a popup that talks back to this window.
+  res.setHeader('cross-origin-opener-policy', 'same-origin-allow-popups');
+  res.setHeader('cross-origin-resource-policy', 'same-origin');
   res.setHeader('content-security-policy', req.url?.startsWith('/perps') ? perpsCsp : predictCsp);
   let url;
   try { url = new URL(req.url, 'http://localhost'); }
@@ -110,7 +119,7 @@ const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000,
   if (url.pathname.startsWith('/perps/api/') || url.pathname === '/perps/healthz') url.pathname = url.pathname.slice('/perps'.length);
   if (url.pathname === '/healthz') {
     const i = runtime.integrity();
-    return json(res, 200, { status: runtime.live ? 'ok' : 'setup', service: 'kult-fuse', version: VERSION, network: i.network, market: runtime.market?.id || null, question: runtime.market?.question || null, onchain: i.onchain, programId: i.programId, perpAdapter: i.perpAdapter, eventSource: i.eventSource, buildTag: i.buildTag, buildSha: i.buildSha, quote: runtime.quoteView(), quoteError: runtime.quoteError || null, time: new Date().toISOString() });
+    return json(res, 200, { status: runtime.live ? 'ok' : 'setup', service: 'fuse', version: VERSION, network: i.network, market: runtime.market?.id || null, question: runtime.market?.question || null, onchain: i.onchain, programId: i.programId, perpAdapter: i.perpAdapter, eventSource: i.eventSource, buildTag: i.buildTag, buildSha: i.buildSha, quote: runtime.quoteView(), quoteError: runtime.quoteError || null, time: new Date().toISOString() });
   }
   if (await handlePredictApi(req,res,url)) return;
   if (url.pathname.startsWith('/api/')) return api(req, res, url);
@@ -134,7 +143,7 @@ const server = http.createServer({ requestTimeout: 15000, headersTimeout: 10000,
 
 startPredictReconciler();
 server.listen(port, '0.0.0.0', () => {
-  console.log(`KULT Fuse running on http://localhost:${port}`);
+  console.log(`Fuse running on http://localhost:${port}`);
   console.log(`mode=${runtime.mode} market=${runtime.market?.kind || '-'}:${runtime.market?.id || '-'} perp=${runtime.venueKind()} fuse=${runtime.activeFusePda()}`);
   runtime.startQuoteWatch();
 });

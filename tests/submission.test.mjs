@@ -12,7 +12,7 @@ function fixture(){
   return {
     publicUrl:url,
     manifest:{publicUrl:url,healthUrl:url+'/healthz',buildSha:'a'.repeat(40),buildTag:'fuse-v1.7.0',demoVideo:'https://example.org/demo',fuseNetwork:'devnet',venueNetwork:'devnet',eventMarket:'sol-event',eventToPerpThesis:'A YES outcome would directly change demand for SOL. This event expires before the mandate and no other venue is traded.',programId:'program',fuseAccount:'pda',proofTransactions:txs,authorityBound:false,venueKeyCanBypassFuse:true},
-    health:{status:'ok',service:'kult-fuse',buildSha:'a'.repeat(40),network:'devnet'},
+    health:{status:'ok',service:'fuse',buildSha:'a'.repeat(40),network:'devnet'},
     state:{integrity:{buildSha:'a'.repeat(40),buildTag:'fuse-v1.7.0',network:'devnet',programId:'program',fusePda:'pda',onchain:true,eventSource:'dflow',perpAdapter:'velocity',venueAuthority:{bound:false}},market:{id:'sol-event'},quote:{source:'dflow:sol-event',quality:true,ageSec:2,bid:0.49,ask:0.51},fuse:{id:'fuse-1',status:'KILLED',policy:{eventMarket:'sol-event',maxOracleAgeSec:20,venue:'VELOCITY',marketId:'SOL-PERP'}},position:{exposureUsd:0},receipts},
     proof:{fuseAccount:{value:'pda'},transactions:Object.fromEntries(names.map((name,i)=>[name,{value:txs[name],url:`https://explorer.example.org/tx/${txs[name]}`} ])),verifiedRun:{source:'live',receipts}},
   };

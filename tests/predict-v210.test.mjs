@@ -99,9 +99,13 @@ test('registry scores a swap only at finality, persists it, and rejects attestat
     assert.equal((await registry.record(input)).state, 'confirmed');
     assert.equal((await registry.stats()).finalizedSwaps, 0);
     finalized = true;
+    // Two concurrent reports of one swap: exactly one records it, the other sees it already
+    // recorded. Which call wins depends on I/O timing, so the assertion doesn't assume an order.
     const records = await Promise.all([registry.record(input), registry.record(input)]);
-    assert.equal(records[0].receipt.evidence, 'FINALIZED_ONCHAIN_SWAP');
-    assert.equal(records[1].alreadyRecorded, true);
+    const fresh = records.filter(r => !r.alreadyRecorded);
+    assert.equal(fresh.length, 1);
+    assert.equal(fresh[0].receipt.evidence, 'FINALIZED_ONCHAIN_SWAP');
+    assert.equal(records.filter(r => r.alreadyRecorded).length, 1);
     assert.equal((await registry.record({ ...input, wallet: address() })).state, 'rejected');
     assert.match((await registry.record({ ...input, signature: base58(randomBytes(64)) })).reason, /already registered/);
     const restarted = createPredictRegistry(params);

@@ -16,7 +16,8 @@ test('PREDICT verifier uses official swap Anchor discriminator',async()=>{
 test('PREDICT quote imports source-reviewed SDK math rather than undocumented helper',async()=>{
  const src=await source('apps/predict/src/predict-client.js');
  assert.match(src,/from '@pm-amm\/sdk\/math'/);
- assert.match(src,/estimateSwapOutput\(/);
+ assert.match(src,/buyQuote\(/);
+ assert.match(await source('src/predict/pricing.mjs'),/math\.estimateSwapOutput\(/);
  assert.match(src,/SWAP_FEE_BPS/);
  assert.match(src,/minRaw=Math\.floor\(quote\.quotedRaw\*/);
 });

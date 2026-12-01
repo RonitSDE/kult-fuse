@@ -1,9 +1,9 @@
 {
-  "name": "kult-fuse",
-  "version": "2.1.4",
+  "name": "fuse",
+  "version": "2.4.1",
   "private": true,
   "type": "module",
-  "description": "KULT Fuse PREDICT-first sponsor edition: real Solana pm-AMM swaps and liquidity, app-side risk mandates, verified-onchain scoreboards. Legacy perps lab remains isolated.",
+  "description": "Fuse PREDICT-first edition: real Solana pm-AMM swaps and liquidity, app-side risk mandates, verified-onchain scoreboards. Legacy perps lab remains isolated.",
   "engines": {
     "node": "24.x"
   },
@@ -35,7 +35,8 @@
     "predict:vault:create": "node --env-file-if-exists=.env apps/predict/scripts/create-vault.cjs",
     "predict:vault:launch": "node --env-file-if-exists=.env apps/predict/scripts/launch-vault.cjs",
     "predict:preflight": "node --env-file-if-exists=.env scripts/predict-preflight.mjs",
-    "predict:submission": "node --env-file-if-exists=.env scripts/predict-submission-check.mjs"
+    "predict:submission": "node --env-file-if-exists=.env scripts/predict-submission-check.mjs",
+    "sim": "cargo build --locked --manifest-path tools/lifecycle-sim/Cargo.toml && node tools/lifecycle-sim/drive.mjs"
   },
   "dependencies": {
     "@anchor-lang/core": "1.0.1",
