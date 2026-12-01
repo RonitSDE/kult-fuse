@@ -19,6 +19,9 @@ export function setupChecklist(env = process.env) {
   if (venue === 'velocity') {
     add('Venue', 'venueKey', 'Velocity trading key', keyOk(env.VELOCITY_PRIVATE_KEY_JSON), 'Set VELOCITY_PRIVATE_KEY_JSON (a dedicated wallet), then `npm run venue:setup -- --fund 25`.');
     add('Venue', 'venueCluster', 'Venue and Fuse on one cluster', (env.SOLANA_CLUSTER || 'devnet') === venueEnv, `Fuse is on ${env.SOLANA_CLUSTER || 'devnet'}, Velocity on ${venueEnv}.`);
+  } else if (venue === 'sim') {
+    add('Venue', 'venueKey', 'Simulated devnet venue wallet (pays memo fees)', keyOk(env.SIM_VENUE_PRIVATE_KEY_JSON || env.VELOCITY_PRIVATE_KEY_JSON), 'Set SIM_VENUE_PRIVATE_KEY_JSON (or VELOCITY_PRIVATE_KEY_JSON) and fund it with a little devnet SOL.');
+    add('Venue', 'venueCluster', 'Simulated venue runs on devnet only', (env.SOLANA_CLUSTER || 'devnet') === 'devnet', 'PERP_ADAPTER=sim is devnet only; use velocity on mainnet.');
   } else if (venue === 'driver') add('Venue', 'venueKey', 'Venue driver URL', env.PERP_DRIVER_URL, 'Set PERP_DRIVER_URL.');
   else add('Venue', 'venueKey', 'Supported venue', false, `PERP_ADAPTER=${venue} is retired; use velocity.`);
 

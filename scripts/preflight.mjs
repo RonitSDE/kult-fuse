@@ -32,6 +32,9 @@ if (venue === 'velocity') {
   add('Venue and Fuse cluster', (env.SOLANA_CLUSTER || 'devnet') === venueEnv, 'use one cluster for live mandate proof');
   add('Pyth Lazer token (refreshes stale Velocity oracle)', Boolean(env.PYTH_LAZER_TOKEN), env.PYTH_LAZER_TOKEN ? 'set' : 'unset: orders fail while the venue oracle is stale');
   add('Velocity slippage limit', slip > 0 && slip <= 1000, `${slip} bps (1–1000)`);
+} else if (venue === 'sim') {
+  add('Simulated venue (devnet only)', (env.SOLANA_CLUSTER || 'devnet') === 'devnet', 'fills are SIMULATED at Velocity mainnet oracle price; memo tx per fill');
+  add('Simulated venue wallet', Boolean(env.SIM_VENUE_PRIVATE_KEY_JSON || env.VELOCITY_PRIVATE_KEY_JSON), 'pays devnet memo fees');
 } else if (venue !== 'driver') add('Supported venue', false, `${venue}: use velocity or driver`);
 
 const idlPath = env.FUSE_IDL_PATH || './deploy/idl/kult_fuse.json';

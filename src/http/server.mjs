@@ -45,23 +45,8 @@ async function readSmallJson(req, maxBytes = 4096) {
   return JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
 }
 
-async function debugMarkets(url) {
-  const q = (k) => url.searchParams.get(k) || '';
-  try {
-    if ((process.env.EVENT_SOURCE || 'jupiter').toLowerCase() === 'kalshi') {
-      const { listKalshiMarkets } = await import('../adapters/event/kalshi-event.mjs');
-      return { ok: true, source: 'kalshi', ...(await listKalshiMarkets({ series: q('series') || undefined, search: q('search'), environment: process.env.KALSHI_ENV || 'production' })) };
-    }
-    const { listJupiterMarkets } = await import('../adapters/event/jupiter-event.mjs');
-    return { ok: true, source: 'jupiter', apiKeySet: Boolean(process.env.JUPITER_API_KEY), ...(await listJupiterMarkets({ subcategory: url.searchParams.has('subcategory') ? q('subcategory') : 'sol', search: q('search'), apiKey: process.env.JUPITER_API_KEY })) };
-  } catch (e) { return { ok: false, error: String(e?.message || e).slice(0, 300) }; }
-}
-
 async function api(req, res, url) {
   try {
-    // Setup helper: lists open markets for the configured EVENT_SOURCE (jupiter by default)
-    // so the market id can be picked on the host. Read-only. Remove once the market is chosen.
-    if (req.method === 'GET' && url.pathname === '/api/debug/markets') return json(res, 200, await debugMarkets(url));
     if (req.method === 'POST' && !PUBLIC_POSTS.has(url.pathname) && !authorized(req)) return json(res, 401, { error: 'operator token required' });
     if (!runtime.live && !['/api/state', '/api/proof', '/api/auth', '/api/agent/check'].includes(url.pathname)) {
       return json(res, 503, { error: 'Fuse is in setup mode: nothing can execute until the live runtime starts', setup: runtime.setupError });

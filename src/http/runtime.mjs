@@ -322,11 +322,10 @@ export class Runtime {
     // With EVENT_SOURCE=kalshi the signal already is Kalshi, so there is nothing to cross-check.
     const context = await this.kalshiObserver.read(market?.kind === 'dflow' ? market.ticker : null, this.quoteView());
     const authority = market?.kind === 'jupiter' ? 'JUPITER_SOLANA' : market?.kind === 'kalshi' ? 'KALSHI_DIRECT' : market?.kind === 'polymarket' ? 'POLYMARKET' : 'DFLOW_ONLY';
-    return { signalAuthority: authority, venue: 'VELOCITY_SOL_PERP',
+    const venue = this.venueKind() === 'sim' ? 'SIMULATED_DEVNET_SOL_PERP' : `${this.venueKind().toUpperCase()}_SOL_PERP`;
+    return { signalAuthority: authority, venue,
       signal: { kind: market?.kind || null, market: market?.ticker || market?.id || null, quote: this.quoteView()?.probability ?? null,
         quoteAgeSec: this.quoteView()?.ageSec ?? null, usable: Boolean(this.quoteView()?.quality) },
-      dflow: { market:market?.ticker || null, quote:this.quoteView()?.probability ?? null,
-        quoteAgeSec:this.quoteView()?.ageSec ?? null, usable:Boolean(this.quoteView()?.quality) },
       kalshi:context, disclaimer:'Reference only. No Kalshi account access, order entry or extra trading authorization.' };
   }
 

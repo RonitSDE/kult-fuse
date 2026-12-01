@@ -24,6 +24,21 @@ export async function makePerpAdapter(env = process.env) {
   if (mode === 'paper') throw new Error('PERP_ADAPTER=paper is not available for the live worker');
   if (mode === 'driver') return new DriverPerpAdapter({ baseUrl: env.PERP_DRIVER_URL, token: env.PERP_DRIVER_TOKEN, symbol: env.PERP_SYMBOL || 'SOL-PERP' });
   if (mode === 'velocity') return new VelocityPerpAdapter(velocityOptions(env)).init();
+  if (mode === 'sim') {
+    // Devnet stand-in while no Solana perp venue keeps a working devnet. Labelled SIMULATED everywhere.
+    if ((env.SOLANA_CLUSTER || 'devnet') !== 'devnet') throw new Error('PERP_ADAPTER=sim is devnet only; use PERP_ADAPTER=velocity on mainnet');
+    const { SimPerpAdapter } = await import('./sim-perp.mjs');
+    return new SimPerpAdapter({
+      dataDir: env.DATA_DIR || './.data',
+      rpcUrl: env.SOLANA_RPC_URL || 'https://api.devnet.solana.com',
+      priceRpcUrl: env.SIM_PRICE_RPC_URL || undefined,
+      privateKeyJson: env.SIM_VENUE_PRIVATE_KEY_JSON || env.VELOCITY_PRIVATE_KEY_JSON,
+      symbol: env.PERP_SYMBOL || 'SOL-PERP',
+      maxSlippageBps: Number(env.PERP_MAX_SLIPPAGE_BPS || 50),
+      minOrderUsd: Number(env.VELOCITY_MIN_ORDER_USD || 1),
+      collateralUsd: Number(env.SIM_COLLATERAL_USD || 25)
+    }).init();
+  }
   if (mode === 'drift' || mode === 'flash') throw new Error(`PERP_ADAPTER=${mode} is retired: Drift was replaced by Velocity and Flash Trade shut down. Use PERP_ADAPTER=velocity`);
   throw new Error(`unsupported PERP_ADAPTER=${mode}`);
 }

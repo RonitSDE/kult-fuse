@@ -50,7 +50,7 @@
       <div class="signal">
         <p class="kicker">The agent proposes. The mandate decides.</p>
         <h1 id="heroTitle" class="question" data-empty="true">Loading the committed market…</h1>
-        <p id="marketMeta" class="meta">Kalshi via DFlow · YES outcome</p>
+        <p id="marketMeta" class="meta">Jupiter Prediction Markets · YES outcome</p>
 
         <div class="prob">
           <span id="probValue" class="prob-value">—</span>
@@ -132,9 +132,9 @@
         <div><p class="mini-eyebrow">PREDICTION MARKET INTELLIGENCE</p><h2 id="marketContextTitle" class="section-title">One market. Two viewpoints.</h2></div>
         <button id="refreshMarketContext" class="ghost-btn" type="button">Refresh reference</button>
       </div>
-      <p class="panel-subline">DFlow's on-Solana YES book is the only input to the Fuse trading policy. Kalshi public REST provides a separate, potentially delayed reference; it never authorizes trades.</p>
+      <p class="panel-subline">The selected prediction market's YES book (Jupiter Prediction Markets, settled on Solana) is the only input to the Fuse trading policy. Any reference panel is read-only and never authorizes trades.</p>
       <div class="market-cards">
-        <div class="market-card primary-source"><div class="market-source-label"><b>DFlow · mandate signal</b><span class="market-tag">POLICY INPUT</span></div><strong id="marketDflowPrice">—</strong><p id="marketDflowDetail" class="meta">Awaiting DFlow data</p></div>
+        <div class="market-card primary-source"><div class="market-source-label"><b>Jupiter · mandate signal</b><span class="market-tag">POLICY INPUT</span></div><strong id="marketDflowPrice">—</strong><p id="marketDflowDetail" class="meta">Awaiting signal data</p></div>
         <div class="market-card reference-source"><div class="market-source-label"><b>Kalshi · public reference</b><span class="market-tag neutral">READ-ONLY</span></div><strong id="marketKalshiPrice">—</strong><p id="marketKalshiDetail" class="meta">Loading independent market data</p></div>
       </div>
       <div id="marketComparison" class="market-comparison" role="status" aria-live="polite">Reference checks never execute or authorize a position.</div>
@@ -145,7 +145,7 @@
       <h2 id="howTitle" class="section-title">How a mandate works</h2>
       <ol class="steps">
         <li><h3>Commit</h3><p>The owner writes the curve, the cap, the kill line and the expiry to a Fuse account on Solana. Its hash is the policy.</p></li>
-        <li><h3>Propose</h3><p>An agent or deterministic rules engine proposes exposure from DFlow/Kalshi data. Stale, wide or thin quotes cannot justify more risk.</p></li>
+        <li><h3>Propose</h3><p>An agent or deterministic rules engine proposes exposure from prediction-market data. Stale, wide or thin quotes cannot justify more risk.</p></li>
         <li><h3>Enforce</h3><p>The program rejects any target off the curve, above the cap, after expiry or after a kill. Only then does the worker trade on Velocity.</p></li>
         <li><h3>Prove</h3><p>The system records venue fills and attempts to anchor receipts. Only independently matched transactions should be described as verified.</p></li>
       </ol>
@@ -219,7 +219,7 @@
   </main>
 
   <footer class="foot">
-    <span>KULT Fuse · signal from Kalshi via DFlow · execution on Velocity · policy on Solana</span>
+    <span>KULT Fuse · signal from Jupiter Prediction Markets · execution on Velocity (mainnet) / SIMULATED venue (devnet) · policy on Solana</span>
     <a href="healthz" target="_blank" rel="noreferrer">Health</a>
   </footer>
 

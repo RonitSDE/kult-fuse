@@ -170,7 +170,7 @@ function renderSignal(market, quote, policy) {
   const q = $('#heroTitle');
   if (market?.question) { q.textContent = market.question; q.dataset.empty = 'false'; }
   else { q.textContent = state?.setup?.signalError ? 'No market selected yet' : 'Loading the committed market…'; q.dataset.empty = 'true'; }
-  const src = market?.kind === 'polymarket' ? 'Polymarket' : 'Kalshi via DFlow';
+  const src = market?.kind === 'jupiter' ? 'Jupiter Prediction Markets (Solana)' : market?.kind === 'polymarket' ? 'Polymarket' : market?.kind === 'kalshi' ? 'Kalshi' : 'Kalshi via DFlow';
   const closes = market?.endDateMs ? ` · closes ${new Date(market.endDateMs).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` : '';
   $('#marketMeta').textContent = `${src} · ${market?.ticker || 'YES outcome'}${closes}`;
   const p = quote?.probability;
@@ -306,10 +306,12 @@ function renderMarketContext() {
     return;
   }
   const ctx=marketContext;
-  const d=ctx?.dflow;
+  const d=ctx?.signal || ctx?.dflow;
   const k=ctx?.kalshi;
+  const srcName=d?.kind==='jupiter'?'Jupiter':d?.kind==='kalshi'?'Kalshi':d?.kind==='polymarket'?'Polymarket':'DFlow';
+  const lbl=document.querySelector('.primary-source .market-source-label b'); if (lbl) lbl.textContent=`${srcName} · mandate signal`;
   $('#marketDflowPrice').textContent=d?.quote != null ? pct(d.quote) : '—';
-  $('#marketDflowDetail').textContent=d ? `${d.market||'No ticker'} · ${d.usable?'usable for policy':'policy increases held'} · ${d.quoteAgeSec==null?'age unknown':`age ${Math.round(d.quoteAgeSec)}s`}` : 'No DFlow observation received';
+  $('#marketDflowDetail').textContent=d ? `${d.market||'No ticker'} · ${d.usable?'usable for policy':'policy increases held'} · ${d.quoteAgeSec==null?'age unknown':`age ${Math.round(d.quoteAgeSec)}s`}` : `No ${srcName} observation received`;
   const observed=k?.status==='OBSERVED' && k?.orderbook?.status==='OBSERVED';
   $('#marketKalshiPrice').textContent=observed ? pct(k.orderbook.midpoint) : 'UNAVAILABLE';
   $('#marketKalshiDetail').textContent=observed ? `${k.ticker} · ${k.marketStatus} · ${k.orderbook.spreadBps} bps spread` : (k?.reason || k?.status || 'Waiting for public Kalshi reference');
@@ -317,8 +319,8 @@ function renderMarketContext() {
   const status=comparison?.status || 'UNAVAILABLE';
   $('#marketComparison').dataset.status=status;
   $('#marketComparison').textContent=status==='SIMILAR' ? `Reference prices are within ${comparison.differenceBps} bps of each other. This does not verify Solana execution.`
-    : status==='DIVERGENT' ? `Price divergence: ${comparison.differenceBps} bps. Verify market alignment, latency and liquidity manually; Kalshi never overrides DFlow.`
-    : `Reference comparison ${words(status)}. DFlow alone supplies the policy signal; no second oracle is being claimed.`;
+    : status==='DIVERGENT' ? `Price divergence: ${comparison.differenceBps} bps. Verify market alignment, latency and liquidity manually; the reference never overrides the ${srcName} signal.`
+    : `Reference comparison ${words(status)}. ${srcName} alone supplies the policy signal; no second oracle is being claimed.`;
   $('#marketReferenceTime').textContent=k?.quoteTime ? `Kalshi observed ${new Date(k.quoteTime).toLocaleString()} · cached REST reference, never order entry` : 'Kalshi API requires no credentials for this read-only reference.';
 }
 
@@ -366,7 +368,7 @@ function render(s) {
   const policy = setup ? s.policy : s.fuse?.policy;
   const [tone, label] = pillFor(s);
   $('#statusPill').dataset.tone = tone; $('#statusPill').textContent = label;
-  $('#netLabel').textContent = `${s.integrity?.network || 'devnet'} · ${s.integrity?.perpAdapter === 'velocity' ? 'Velocity' : s.integrity?.perpAdapter || ''}`;
+  $('#netLabel').textContent = `${s.integrity?.network || 'devnet'} · ${s.integrity?.perpAdapter === 'velocity' ? 'Velocity' : s.integrity?.perpAdapter === 'sim' ? 'SIMULATED venue (devnet)' : s.integrity?.perpAdapter || ''}`;
   $('#curveCaption').textContent = 'Committed exposure curve';
   renderSignal(s.market, s.quote, policy);
   $('#setup').classList.toggle('hidden', !setup);
